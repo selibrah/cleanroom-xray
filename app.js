@@ -1204,8 +1204,30 @@
 			checklistSub: "Saved privately on this device",
 			btnResetChecklist: "Reset progress",
 			footerNote: "CleanRoom · Open source (MIT) · Runs 100% in your browser",
-			sourceModalTitle: "Scanner source code",
+			sourceModalTitle: "Scanner & cleaner source code",
 			sourceModalSub: "Inspect every line before running it on Windows.",
+			cleanerBadge:
+				"OPT-IN CLEANER · PREVIEW & QUARANTINE FIRST · 100% OFFLINE",
+			cleanerTitle: "Step 4 · Safe Auto-Cleanup Kit (Optional)",
+			cleanerSub:
+				"Separate v3.3 package (15 KB). The read-only scanner above stays 100% untouched.",
+			cleanerBullet1:
+				"Detects generic DLL-sideloading trap folders and matching setup archives in Documents, Downloads, and Desktop.",
+			cleanerBullet2:
+				"Flags plaintext API token scripts in Downloads and Desktop (shows secret type labels only — never logs values).",
+			cleanerBullet3:
+				"Removes or quarantines portable AnyDesk binaries in Downloads, Desktop, and TEMP (trace file clearing asks separately).",
+			cleanerBullet4:
+				"Cleans orphan %TEMP% DLLs, temporary .tmp.js scripts, and unsigned root binaries older than 1 hour.",
+			cleanerBullet5:
+				"Audits Chrome, Edge, and Brave Developer Mode & unpacked extensions read-only, plus optional Windows Defender scan.",
+			cleanerNoteLine:
+				"Always shows a Dry-Run preview before touching anything, defaults to Quarantine (.disabled suffix), and saves cleanup_receipt.txt with SHA-256 hashes on your Desktop.",
+			cleanerWarnTitle: "Manual step still required:",
+			cleanerWarnText:
+				"Password changes, API token revocations, 2FA, and signing out of all active sessions must still be done from a clean phone or separate PC.",
+			cleanerBtnDownload: "Download Safe Cleaner (ZIP)",
+			cleanerViewSource: "Inspect cleaner source (.ps1 / .bat)",
 			shaLabel: "SHA-256:",
 			netClean: "0 network calls",
 			netCheck: "matches found",
@@ -1336,8 +1358,29 @@
 			checklistSub: "محفوظة محلياً غير فهاد الجهاز",
 			btnResetChecklist: "مسح التقدم",
 			footerNote: "CleanRoom · مفتوح المصدر (MIT) · كيخدم 100% فالمتصفح",
-			sourceModalTitle: "كود الفاحص",
+			sourceModalTitle: "كود الفاحص والمنظّف",
 			sourceModalSub: "راجع كل سطر قبل ما تشغّلو على Windows.",
+			cleanerBadge: "منظّف اختياري · معاينة وحجر قبل أي حذف · 100% أوفلاين",
+			cleanerTitle: "الخطوة 4 · حزمة التنظيف الآمن (اختيارية)",
+			cleanerSub:
+				"حزمة v3.3 منفصلة (15 KB). الفاحص اللي الفوق كيبقى 100% للقراءة فقط وما كيتبدّل فيه والو.",
+			cleanerBullet1:
+				"كيكتاشف مجلدات فخاخ DLL-sideloading وأرشيفات setup المطابقة فـ Documents و Downloads و Desktop بطريقة عامة.",
+			cleanerBullet2:
+				"كيحدّد سكريبتات اللي فيها مفاتيح API مكتوبة بوضوح فـ Downloads و Desktop (كيبان غير النوع — عمره ما كيطبَع القيمة).",
+			cleanerBullet3:
+				"كيحجر ولا كيمسح نسخ AnyDesk المحمولة فـ Downloads و Desktop و TEMP (ومسح trace كيسوّل عليه بوحدو).",
+			cleanerBullet4:
+				"كينظّف ملفات DLL اليتيمة فـ %TEMP% وسكريبتات .tmp.js والملفات التنفيذية بلا توقيع اللي فاتت ساعة.",
+			cleanerBullet5:
+				"كيفحّص وضع المطوّر والإضافات المفكوكة فـ Chrome و Edge و Brave للقراءة فقط، مع خيار فحص Windows Defender.",
+			cleanerNoteLine:
+				"ديما كيورّيك معاينة كاملة (Dry-Run) قبل ما يقيس حتى ملف، وكيبدا بخيار الحجر (.disabled) مع وصل cleanup_receipt.txt فيها SHA-256 فوق Desktop.",
+			cleanerWarnTitle: "خطوة يدوية ضرورية:",
+			cleanerWarnText:
+				"تبديل الباسووردات وإلغاء API tokens وتفعيل 2FA والخروج من جميع الأجهزة خاصو يتدار ديما من تليفون ولا بيسي نقي.",
+			cleanerBtnDownload: "تحميل المنظّف الآمن (ZIP)",
+			cleanerViewSource: "شوف كود المنظّف (.ps1 / .bat)",
 			shaLabel: "SHA-256:",
 			netClean: "0 اتصالات شبكة",
 			netCheck: "نتائج للمراجعة",
@@ -3332,10 +3375,13 @@
 			pre.textContent = "Loading...";
 			pill.hidden = true;
 			hashRow.hidden = true;
-			const target =
-				which === "ps1"
-					? "./collector/CleanRoom_Collector.ps1"
-					: "./collector/RUN_CLEANROOM.bat";
+			const SOURCE_FILES = {
+				ps1: "./collector/CleanRoom_Collector.ps1?v=3.3",
+				bat: "./collector/RUN_CLEANROOM.bat?v=3.3",
+				cleaner_ps1: "./collector/CleanRoom_Cleaner.ps1?v=3.3",
+				cleaner_bat: "./collector/RUN_CLEANER.bat?v=3.3",
+			};
+			const target = SOURCE_FILES[which] || SOURCE_FILES.ps1;
 			try {
 				const res = await fetch(target, { cache: "no-store" });
 				if (!res.ok) throw new Error("HTTP " + res.status);
@@ -3488,6 +3534,11 @@
 		.getElementById("btn-open-source-report")
 		.addEventListener("click", function () {
 			openSourceModal("ps1");
+		});
+	document
+		.getElementById("btn-open-cleaner-source")
+		.addEventListener("click", function () {
+			openSourceModal("cleaner_ps1");
 		});
 	document
 		.getElementById("btn-close-source")

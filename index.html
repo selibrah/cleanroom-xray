@@ -7,7 +7,7 @@
   <meta name="description" content="Check your Windows PC safely and completely offline. Deep DFIR evidence and receipts with zero passwords, zero cookies, and zero uploads." />
   <title>CleanRoom — Offline Windows Security Check</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111827'/%3E%3Cpath d='M16 6.5l8 3.2v6.1c0 5.1-3.4 9.5-8 10.9-4.6-1.4-8-5.8-8-10.9V9.7l8-3.2z' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M12.5 16.2l2.4 2.4 4.7-4.9' fill='none' stroke='%2310b981' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./styles.css?v=3.2" />
+  <link rel="stylesheet" href="./styles.css?v=3.3" />
 </head>
 <body>
   <div class="page">
@@ -86,7 +86,7 @@
               </div>
             </div>
 
-            <a class="btn btn-primary btn-block" href="./collector/CleanRoom_Scanner.zip?v=3.2" download="CleanRoom_Scanner.zip" id="btn-download-zip">
+            <a class="btn btn-primary btn-block" href="./collector/CleanRoom_Scanner.zip?v=3.3" download="CleanRoom_Scanner.zip" id="btn-download-zip">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                 <path d="m7 10 5 5 5-5"/>
@@ -306,6 +306,50 @@
           </button>
         </div>
       </section>
+
+      <!-- Step 4 · Safe Auto-Cleanup Kit (Optional, Opt-In v3.3 Package) -->
+      <section id="cleaner-section" class="card cleaner-card" aria-label="Safe Auto-Cleanup Kit">
+        <div class="cleaner-head">
+          <div class="cleaner-head-text">
+            <span class="cleaner-badge" data-i18n="cleanerBadge">OPT-IN CLEANER · PREVIEW &amp; QUARANTINE FIRST · 100% OFFLINE</span>
+            <h2 class="cleaner-title" data-i18n="cleanerTitle">Step 4 · Safe Auto-Cleanup Kit (Optional)</h2>
+            <p class="cleaner-sub" data-i18n="cleanerSub">Separate v3.3 package (15 KB). The read-only scanner above stays 100% untouched.</p>
+          </div>
+        </div>
+
+        <ul class="cleaner-list">
+          <li data-i18n="cleanerBullet1">Detects generic DLL-sideloading trap folders and matching setup archives in Documents, Downloads, and Desktop.</li>
+          <li data-i18n="cleanerBullet2">Flags plaintext API token scripts in Downloads and Desktop (shows secret type labels only — never logs values).</li>
+          <li data-i18n="cleanerBullet3">Removes or quarantines portable AnyDesk binaries in Downloads, Desktop, and TEMP (trace file clearing asks separately).</li>
+          <li data-i18n="cleanerBullet4">Cleans orphan %TEMP% DLLs, temporary .tmp.js scripts, and unsigned root binaries older than 1 hour.</li>
+          <li data-i18n="cleanerBullet5">Audits Chrome, Edge, and Brave Developer Mode &amp; unpacked extensions read-only, plus optional Windows Defender scan.</li>
+        </ul>
+
+        <p class="cleaner-note" data-i18n="cleanerNoteLine">Always shows a Dry-Run preview before touching anything, defaults to Quarantine (.disabled suffix), and saves cleanup_receipt.txt with SHA-256 hashes on your Desktop.</p>
+
+        <div class="cleaner-warn" role="note">
+          <strong data-i18n="cleanerWarnTitle">Manual step still required:</strong>
+          <span data-i18n="cleanerWarnText">Password changes, API token revocations, 2FA, and signing out of all active sessions must still be done from a clean phone or separate PC.</span>
+        </div>
+
+        <div class="cleaner-actions">
+          <a class="btn btn-secondary cleaner-download-btn" href="./collector/CleanRoom_Cleaner.zip?v=3.3" download="CleanRoom_Cleaner.zip" id="btn-download-cleaner">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <path d="m7 10 5 5 5-5"/>
+              <path d="M12 15V3"/>
+            </svg>
+            <span data-i18n="cleanerBtnDownload">Download Safe Cleaner (ZIP)</span>
+          </a>
+          <button type="button" class="text-link-btn" id="btn-open-cleaner-source">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m16 18 6-6-6-6"/>
+              <path d="m8 6-6 6 6 6"/>
+            </svg>
+            <span data-i18n="cleanerViewSource">Inspect cleaner source (.ps1 / .bat)</span>
+          </button>
+        </div>
+      </section>
     </main>
 
     <footer class="footer">
@@ -343,7 +387,7 @@
     <div class="modal-card">
       <div class="modal-head">
         <div>
-          <h2 id="source-modal-title" class="modal-title" data-i18n="sourceModalTitle">Scanner source code</h2>
+          <h2 id="source-modal-title" class="modal-title" data-i18n="sourceModalTitle">Scanner &amp; cleaner source code</h2>
           <p id="source-audit-meta" class="modal-sub" data-i18n="sourceModalSub">Inspect every line before running it on Windows.</p>
         </div>
         <button type="button" class="icon-btn" id="btn-close-source" aria-label="Close source viewer">
@@ -357,6 +401,8 @@
         <div class="file-tabs" role="tablist">
           <button type="button" class="file-tab active" role="tab" aria-selected="true" data-src="ps1">CleanRoom_Collector.ps1</button>
           <button type="button" class="file-tab" role="tab" aria-selected="false" data-src="bat">RUN_CLEANROOM.bat</button>
+          <button type="button" class="file-tab" role="tab" aria-selected="false" data-src="cleaner_ps1">CleanRoom_Cleaner.ps1</button>
+          <button type="button" class="file-tab" role="tab" aria-selected="false" data-src="cleaner_bat">RUN_CLEANER.bat</button>
         </div>
         <span id="source-verify-pill" class="status-pill" data-level="clean" hidden>0 network calls</span>
       </div>
@@ -369,8 +415,10 @@
       <pre id="source-pre" class="source-pre ltr-code" dir="ltr">Loading...</pre>
 
       <div class="modal-foot">
-        <a class="text-link-btn" href="./collector/CleanRoom_Collector.ps1?v=3.2" download="CleanRoom_Collector.ps1">Download .ps1</a>
-        <a class="text-link-btn" href="./collector/RUN_CLEANROOM.bat?v=3.2" download="RUN_CLEANROOM.bat">Download .bat</a>
+        <a class="text-link-btn" href="./collector/CleanRoom_Collector.ps1?v=3.3" download="CleanRoom_Collector.ps1">CleanRoom_Collector.ps1</a>
+        <a class="text-link-btn" href="./collector/RUN_CLEANROOM.bat?v=3.3" download="RUN_CLEANROOM.bat">RUN_CLEANROOM.bat</a>
+        <a class="text-link-btn" href="./collector/CleanRoom_Cleaner.ps1?v=3.3" download="CleanRoom_Cleaner.ps1">CleanRoom_Cleaner.ps1</a>
+        <a class="text-link-btn" href="./collector/RUN_CLEANER.bat?v=3.3" download="RUN_CLEANER.bat">RUN_CLEANER.bat</a>
       </div>
     </div>
   </div>
@@ -384,6 +432,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=3.2"></script>
+  <script src="./app.js?v=3.3"></script>
 </body>
 </html>
