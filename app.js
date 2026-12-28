@@ -1,4 +1,5 @@
-/* CleanRoom v2 — 100% Client-Side Security Report Viewer (0 External Calls, Strict Escaping) */
+/* CleanRoom X-Ray v3 — 100% Client-Side Evidence & Receipts Viewer
+   0 external requests | 0 pixel art | Strict esc()/textContent | cleanroom.v3 + v1 compat */
 (function () {
 	"use strict";
 
@@ -6,60 +7,755 @@
 	const STORAGE_THEME = "cleanroom_v2_theme";
 	const STORAGE_LANG = "cleanroom_v2_lang";
 
-	/* Embedded synthetic RFC 5737 demo report (mirrors demo_report.json for instant offline 1-click preview) */
+	/* Opt-In Direct 1-Shot Drop state (strictly in-memory; NEVER persisted) */
+	const DROP_MAX_BYTES = 5 * 1024 * 1024;
+	const DROP_PROD_RE = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i;
+	const DROP_LOCAL_RE = /^http:\/\/127\.0\.0\.1:(\d{2,5})$/i;
+	const DROP_TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
+	const SHA256_RE = /^[a-f0-9]{64}$/i;
+
+	let dropEndpoint = null;
+	let dropToken = null;
+	let dropActive = false;
+	let dropStatus = "idle";
+	let dropClosed = false;
+	let dropSentSha = "";
+	let dropSentBytes = 0;
+
+	let theme = safeGet(STORAGE_THEME) === "dark" ? "dark" : "light";
+	let lang = safeGet(STORAGE_LANG) === "ar" ? "ar" : "en";
+	let currentReport = null;
+	let currentSourceKind = "sample";
+	let currentFileName = "";
+	let selectedCategory = null;
+	let activeSourceTab = "ps1";
+	const sourceCache = {};
+
+	/* Embedded synthetic cleanroom.v3 demo report (mirrors demo_report.json, 0 PII, RFC 5737) */
 	const SAMPLE_REPORT = {
-		schema_version: "cleanroom.v1",
-		generated_at: "2026-12-28T09:42:18Z",
+		schema_version: "cleanroom.v3",
+		generated_at: "2026-12-28T11:20:00Z",
 		collector: {
-			name: "CleanRoom X-Ray Offline Collector",
-			version: "1.0.0",
+			name: "CleanRoom X-Ray v3 Deep Evidence Collector",
+			version: "3.0.0",
 			offline: true,
 			read_only: true,
 			sanitized: true,
+			zero_network_verified: true,
 		},
-		risk_score: 78,
-		verdict: "ALERT",
+		collector_manifest: {
+			total_elapsed_ms: 14820,
+			json_bytes: 18420,
+			budget_ms: 76000,
+			truncated: false,
+			trimmed_lists: [],
+			zero_network_verified: true,
+			preflight: {
+				is_admin: true,
+				network_online: false,
+				online_adapters: [],
+				running_lock_holders: ["chrome"],
+				continue_with_locks: true,
+				consent: {
+					profiles: true,
+					browsers: true,
+					logs_evtx: true,
+					static_iocs: true,
+				},
+			},
+			modules: {
+				system_info: {
+					status: "GRANTED",
+					found_count: 1,
+					error_count: 0,
+					elapsed_ms: 620,
+				},
+				profile_coverage: {
+					status: "GRANTED",
+					found_count: 2,
+					error_count: 0,
+					elapsed_ms: 2140,
+				},
+				adspower_forensics: {
+					status: "GRANTED",
+					found_count: 4,
+					error_count: 0,
+					elapsed_ms: 1310,
+				},
+				browser_supply_chain: {
+					status: "GRANTED",
+					found_count: 4,
+					error_count: 0,
+					elapsed_ms: 1680,
+				},
+				binary_static_triage: {
+					status: "GRANTED",
+					found_count: 3,
+					error_count: 0,
+					elapsed_ms: 1920,
+				},
+				script_static_iocs: {
+					status: "GRANTED",
+					found_count: 2,
+					error_count: 0,
+					elapsed_ms: 840,
+				},
+				execution_artifacts: {
+					status: "GRANTED",
+					found_count: 6,
+					error_count: 0,
+					elapsed_ms: 1150,
+				},
+				defender_audit: {
+					status: "GRANTED",
+					found_count: 3,
+					error_count: 0,
+					elapsed_ms: 960,
+				},
+				mbam_logs: {
+					status: "NEEDS_ADMIN",
+					found_count: 0,
+					error_count: 1,
+					elapsed_ms: 120,
+				},
+				stealth_persistence: {
+					status: "GRANTED",
+					found_count: 4,
+					error_count: 0,
+					elapsed_ms: 1480,
+				},
+				evtx_timeline: {
+					status: "GRANTED",
+					found_count: 5,
+					error_count: 0,
+					elapsed_ms: 1820,
+				},
+				rmm_and_network: {
+					status: "GRANTED",
+					found_count: 4,
+					error_count: 0,
+					elapsed_ms: 780,
+				},
+			},
+		},
+		risk_score: 74,
+		verdict: "ACTION_REQUIRED",
+		risk_breakdown: [
+			{
+				factor: "Defender threat detections present (1)",
+				points: 30,
+				category: "defender_audit",
+			},
+			{
+				factor: "Defender exclusions configured (2)",
+				points: 20,
+				category: "defender_audit",
+			},
+			{
+				factor: "High-risk unsigned/packed/dropped binaries (1)",
+				points: 10,
+				category: "binary_static_triage",
+			},
+			{
+				factor: "Browser shortcut --load-extension hijack (1)",
+				points: 25,
+				category: "browser_supply_chain",
+			},
+			{
+				factor: "Remote access / tunnel software detected (1)",
+				points: 12,
+				category: "rmm_and_network",
+			},
+		],
 		summary_counts: {
+			profiles_scanned: 2,
+			profiles_expected: 2,
 			defender_threats: 1,
 			defender_exclusions: 2,
-			suspicious_drops_high: 2,
-			persistence_flags: 3,
-			network_flags: 1,
+			mbam_entries: 0,
+			binary_high_risk: 1,
+			script_high_risk: 1,
 			high_risk_extensions: 1,
-			off_hours_wakes: 4,
+			hijacked_links: 1,
+			persistence_flags: 3,
+			evtx_events: 5,
+			true_wakes: 2,
+			off_hours_wakes: 1,
+			rmm_tools: 1,
+			network_flags: 3,
 		},
+		access_audit: [
+			{
+				module: "system_info",
+				status: "GRANTED",
+				scope: "OS metadata & Defender flags",
+				reason: "Read successfully.",
+			},
+			{
+				module: "profile_coverage",
+				status: "GRANTED",
+				scope: "2/2 profiles + shared roots",
+				reason: "All discovered profiles readable.",
+			},
+			{
+				module: "adspower_forensics",
+				status: "GRANTED",
+				scope: "AdsPower Global & peer anti-detects",
+				reason: "Read-only manifest/binary/log scan.",
+			},
+			{
+				module: "browser_supply_chain",
+				status: "GRANTED",
+				scope: "Chrome/Edge/Brave/Opera/Firefox + shortcuts",
+				reason: "0 cookies/logins read.",
+			},
+			{
+				module: "binary_static_triage",
+				status: "GRANTED",
+				scope: "Top 3 unsigned/recent binaries",
+				reason: "FileShare.ReadWrite single-pass triage.",
+			},
+			{
+				module: "script_static_iocs",
+				status: "GRANTED",
+				scope: "Top 2 scripts (head 4KB + tail 2KB)",
+				reason: "Zero execution; secrets redacted.",
+			},
+			{
+				module: "execution_artifacts",
+				status: "GRANTED",
+				scope: "Prefetch, BAM, AppSwitched, RunMRU, LNK",
+				reason: "All sources read.",
+			},
+			{
+				module: "defender_audit",
+				status: "GRANTED",
+				scope: "Defender threats, detections, exclusions",
+				reason: "Read via Get-MpPreference/Threat/Detection.",
+			},
+			{
+				module: "mbam_logs",
+				status: "NEEDS_ADMIN",
+				scope: "MBAMService JSON metadata only",
+				reason: "MBAMService ACL denied in sample preview.",
+			},
+			{
+				module: "stealth_persistence",
+				status: "GRANTED",
+				scope: "Run/Tasks XML/WMI/PS-Profiles/COM/BITS",
+				reason: "All persistence checks completed.",
+			},
+			{
+				module: "evtx_timeline",
+				status: "GRANTED",
+				scope: "Strict Provider+ID EVTX query",
+				reason: "Completed under 2s.",
+			},
+			{
+				module: "rmm_and_network",
+				status: "GRANTED",
+				scope: "RMM/Proxy/Firewall/DNS/SSH/RDP/SMB",
+				reason: "100% offline audit.",
+			},
+			{
+				module: "cloud_adspower",
+				status: "MANUAL_CLOUD_REQUIRED",
+				scope: "Anti-detect cloud console",
+				reason: "Remote team members and API keys require manual review.",
+			},
+			{
+				module: "cloud_meta_ads",
+				status: "MANUAL_CLOUD_REQUIRED",
+				scope: "Ad platform Business Settings",
+				reason: "System Users and Partner roles require manual review.",
+			},
+			{
+				module: "cloud_dev_hosting",
+				status: "MANUAL_CLOUD_REQUIRED",
+				scope: "GitHub/Vercel/Email cloud accounts",
+				reason: "OAuth apps and active web sessions require manual review.",
+			},
+		],
+		user_action_prompts: [
+			{
+				id: "cloud_adspower",
+				severity: "high",
+				target_module: "adspower_forensics",
+				title_en: "Check Anti-Detect Browser Cloud Console (Manual)",
+				title_ar: "تشيكي الكونسول ديال AdsPower / Anti-Detect يدوياً",
+				steps_en: [
+					"From a clean phone, review Team Members and remove unknown users.",
+					"Revoke unused Local/Cloud API keys and check Active Devices/Sessions.",
+					"Verify the synced browser extensions list.",
+				],
+				steps_ar: [
+					"من تليفون نقي، شوف Team Members وحيد أي واحد ما كتعرفوش.",
+					"ألغي API keys اللي ما خدامش بيهم وشوف Active Devices / Sessions.",
+					"تأكد من لائحة extensions اللي دايزة بـ sync.",
+				],
+			},
+			{
+				id: "cloud_meta_ads",
+				severity: "high",
+				target_module: "rmm_and_network",
+				title_en: "Check Ad Platform Business Settings (Manual)",
+				title_ar: "تشيكي إعدادات Meta / Business Settings يدوياً",
+				steps_en: [
+					"Open Business Settings -> Users -> People, Partners, and System Users.",
+					"Inspect Ad Accounts, Pages, and Instagram roles for unknown admins.",
+					"Confirm hardware/app 2FA and review recent security alerts.",
+				],
+				steps_ar: [
+					"دخل لـ Business Settings → People و Partners و System Users.",
+					"راجع Admins ديال Ad Accounts و Pages و Instagram.",
+					"فعّل 2FA وراجع آخر التنبيهات الأمنية.",
+				],
+			},
+			{
+				id: "cloud_dev_hosting",
+				severity: "medium",
+				target_module: "browser_supply_chain",
+				title_en: "Review GitHub, Vercel & Email Authorized Apps (Manual)",
+				title_ar: "راجع تطبيقات وجلسات GitHub و Vercel والإيميل",
+				steps_en: [
+					"Revoke unfamiliar OAuth apps, PAT tokens, and active browser sessions.",
+					"Check email forwarding rules and recovery phone/email.",
+					"Verify SSH keys registered on GitHub and hosting accounts.",
+				],
+				steps_ar: [
+					"ألغي OAuth apps و tokens و sessions اللي ما كتعرفهمش.",
+					"تشيكي forwarding rules فالإيميل ورقم/إيميل الاسترجاع.",
+					"تأكد من SSH keys اللي مسجّلة فـ GitHub والـ hosting.",
+				],
+			},
+			{
+				id: "mbam_needs_admin",
+				severity: "medium",
+				target_module: "mbam_logs",
+				title_en: "Re-run as Administrator for Malwarebytes JSON logs",
+				title_ar:
+					"عاود شغّل RUN_CLEANROOM.bat كـ Administrator على ود Malwarebytes",
+				steps_en: [
+					"Right-click RUN_CLEANROOM.bat and select Run as administrator.",
+					"Only .json metadata files are read (never .quar or .data payloads).",
+				],
+				steps_ar: [
+					"دير right-click على RUN_CLEANROOM.bat واختار Run as administrator.",
+					"كيقرا غير ملفات .json ديال metadata (عمره ما كيقرا .quar ولا .data).",
+				],
+			},
+		],
 		modules: {
 			system_info: {
 				status: "review",
 				identity_masked: true,
 				hostname: "PC-DEMO84",
-				username: "USER-DEMO21",
+				username: "[USER_01_a4f9]",
 				os_name: "Microsoft Windows 11 Pro (Demo Sample)",
 				os_version: "10.0.22631",
 				os_build: "22631",
-				architecture: "AMD64",
-				uptime_hours: 14.5,
+				architecture: "64-bit",
+				uptime_hours: 18.4,
 				is_admin: true,
 				powershell_ver: "5.1.22621",
+				network_online: false,
 				defender_status: {
 					available: true,
 					antivirus_enabled: true,
 					realtime_protection: true,
-					behavior_monitor_enabled: false,
+					behavior_monitor_enabled: true,
 					ioav_protection_enabled: true,
 					tamper_protected: false,
 					signature_age_days: 1,
-					quick_scan_age_days: 12,
+					quick_scan_age_days: 9,
 				},
+			},
+			profile_coverage: {
+				status: "clean",
+				expected_sids: [
+					"S-1-5-21-000000000-000000000-000000000-1001",
+					"S-1-5-21-000000000-000000000-000000000-1002",
+				],
+				scanned_profiles: [
+					{
+						rid: "1001",
+						profile_tag: "[USER_01_a4f9]",
+						is_current: true,
+						dir_status: "ok",
+						hku_mounted: true,
+						roots_ok: 5,
+						denied_count: 0,
+					},
+					{
+						rid: "1002",
+						profile_tag: "[USER_02_c8e1]",
+						is_current: false,
+						dir_status: "ok",
+						hku_mounted: false,
+						roots_ok: 5,
+						denied_count: 0,
+					},
+				],
+				shared_roots_ok: true,
+				unscanned_sids: [],
+				coverage_complete: true,
+				drop_hits: [
+					{
+						profile_tag: "[USER_01_a4f9]",
+						name: "python311.dll",
+						path: "C:\\Users\\[USER_01_a4f9]\\AppData\\Local\\Temp\\python311.dll",
+						size_bytes: 412672,
+						mtime_utc: "2026-12-26T22:14:09Z",
+						kind: "high_priority",
+					},
+					{
+						profile_tag: "[USER_02_c8e1]",
+						name: "helper_sync.tmp.js",
+						path: "C:\\Users\\[USER_02_c8e1]\\AppData\\Local\\Temp\\helper_sync.tmp.js",
+						size_bytes: 18420,
+						mtime_utc: "2026-12-27T01:40:12Z",
+						kind: "high_priority_script",
+					},
+				],
+				hku_run_keys: [
+					{
+						profile_tag: "[USER_01_a4f9]",
+						hive: "HKU\\Run",
+						name: "DemoUpdater",
+						command:
+							"powershell.exe -WindowStyle Hidden -File C:\\Users\\[USER_01_a4f9]\\AppData\\Roaming\\sync.ps1",
+					},
+				],
+			},
+			adspower_forensics: {
+				status: "review",
+				installed: true,
+				binaries: [
+					{
+						name: "AdsPower Global.exe",
+						path: "C:\\Program Files\\AdsPower Global\\AdsPower Global.exe",
+						sha256:
+							"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+						sig_status: "Valid",
+						signer: "SunBrowser Demo Corp",
+						company_name: "AdsPower",
+						file_version: "6.8.1",
+						mtime_utc: "2026-11-12T10:00:00Z",
+					},
+				],
+				shortcuts: [
+					{
+						lnk_path: "C:\\Users\\[USER_01_a4f9]\\Desktop\\AdsPower.lnk",
+						target_path:
+							"C:\\Program Files\\AdsPower Global\\AdsPower Global.exe",
+						arguments: "",
+					},
+				],
+				extensions: [
+					{
+						profile_tag: "[USER_01_a4f9]",
+						source: "cwd_global/extension",
+						name: "Demo Cookie Helper",
+						version: "1.0.2",
+						permissions: ["cookies", "<all_urls>"],
+						manifest:
+							"C:\\Users\\[USER_01_a4f9]\\AppData\\Roaming\\adspower_global\\cwd_global\\extension\\demo\\manifest.json",
+						mtime_utc: "2026-12-26T22:18:00Z",
+					},
+				],
+				rpa_items: [
+					{
+						profile_tag: "[USER_01_a4f9]",
+						name: "demo_task.rpa",
+						size_bytes: 2480,
+						mtime_utc: "2026-12-25T14:22:00Z",
+					},
+				],
+				sanitized_logs: [
+					{
+						profile_tag: "[USER_01_a4f9]",
+						log_file: "api.log",
+						line: "[2026-12-27 01:41:02] INFO local api listening on 127.0.0.1:50325 token=[REDACTED]",
+					},
+				],
+				local_api_50325: {
+					listening: true,
+					pid: 4128,
+					process_name: "AdsPower Global",
+				},
+				peer_anti_detects: [
+					{
+						name: "GoLogin",
+						profile_tag: "[USER_02_c8e1]",
+						path: "C:\\Users\\[USER_02_c8e1]\\AppData\\Roaming\\GoLogin",
+					},
+				],
+				flag_count: 1,
+			},
+			browser_supply_chain: {
+				status: "alert",
+				total_count: 3,
+				high_risk_count: 1,
+				dev_mode_profiles: ["[USER_01_a4f9] Chrome/Default"],
+				hijacked_links: [
+					{
+						lnk_path: "C:\\Users\\[USER_01_a4f9]\\Desktop\\Google Chrome.lnk",
+						target_path:
+							"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+						arguments:
+							'--load-extension="C:\\Users\\[USER_01_a4f9]\\AppData\\Local\\DemoExt"',
+						mtime_utc: "2026-12-27T01:43:15Z",
+					},
+				],
+				items: [
+					{
+						profile_tag: "[USER_01_a4f9]",
+						browser: "Chrome",
+						profile: "Default",
+						ext_id: "demounpackedext00000000000000001",
+						name: "Meta Ad Export Helper (Sample)",
+						version: "0.9.4",
+						location: 4,
+						update_url: "",
+						permissions: ["cookies", "nativeMessaging", "<all_urls>"],
+						flags: [
+							"unpacked_location_4",
+							"dev_mode_active",
+							"missing_update_url",
+							"nativeMessaging",
+							"cookies_plus_all_urls",
+						],
+						risk_level: "high",
+						path: "C:\\Users\\[USER_01_a4f9]\\AppData\\Local\\DemoExt",
+					},
+					{
+						profile_tag: "[USER_01_a4f9]",
+						browser: "Edge",
+						profile: "Default",
+						ext_id: "demoedgeext000000000000000000002",
+						name: "Privacy Reader (Sample)",
+						version: "2.4.1",
+						location: 1,
+						update_url:
+							"https://edge.microsoft.com/extensionwebstorebase/v1/crx",
+						permissions: ["storage"],
+						flags: [],
+						risk_level: "low",
+						path: "demoedgeext\\2.4.1_0",
+					},
+					{
+						profile_tag: "[USER_02_c8e1]",
+						browser: "Firefox",
+						profile: "demo.default-release",
+						ext_id: "demo-addon@example.invalid",
+						name: "uBlock Demo",
+						version: "1.61.0",
+						location: "app-profile",
+						update_url: "",
+						permissions: [],
+						flags: [],
+						risk_level: "low",
+						path: "extensions\\demo.xpi",
+					},
+				],
+			},
+			binary_static_triage: {
+				status: "alert",
+				checked_count: 3,
+				unsigned_count: 2,
+				packed_count: 1,
+				high_risk_cnt: 1,
+				items: [
+					{
+						name: "python311.dll",
+						path: "C:\\Users\\[USER_01_a4f9]\\AppData\\Local\\Temp\\python311.dll",
+						size_bytes: 412672,
+						mtime_utc: "2026-12-26T22:14:09Z",
+						sha256:
+							"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+						hash_scope: "full",
+						entropy: 7.642,
+						is_packed: true,
+						pe_valid: true,
+						pe_machine: "x64",
+						pe_compile_utc: "2026-12-24T04:11:00Z",
+						is_dll: true,
+						sig_status: "NotSigned",
+						signer: "",
+						original_filename: "loader.dll",
+						zone_id: 3,
+						host_url: "https://cdn-demo.example.invalid/pkg.zip",
+						flags: [
+							"unsigned_or_invalid_sig",
+							"high_entropy_packed",
+							"downloaded_from_internet",
+							"suspicious_location",
+							"known_sideload_or_drop_name",
+						],
+						risk_level: "high",
+					},
+					{
+						name: "Set_up_demo.exe",
+						path: "C:\\Users\\[USER_01_a4f9]\\Downloads\\Set_up_demo.exe",
+						size_bytes: 1245184,
+						mtime_utc: "2026-12-26T22:10:02Z",
+						sha256:
+							"486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
+						hash_scope: "full",
+						entropy: 6.418,
+						is_packed: false,
+						pe_valid: true,
+						pe_machine: "x64",
+						pe_compile_utc: "2026-12-20T12:00:00Z",
+						is_dll: false,
+						sig_status: "NotSigned",
+						signer: "",
+						company_name: "Unknown Demo",
+						original_filename: "setup.exe",
+						zone_id: 3,
+						host_url: "https://downloads.example.invalid/Set_up_demo.exe",
+						flags: [
+							"unsigned_or_invalid_sig",
+							"downloaded_from_internet",
+							"known_sideload_or_drop_name",
+						],
+						risk_level: "medium",
+					},
+					{
+						name: "AdsPower Global.exe",
+						path: "C:\\Program Files\\AdsPower Global\\AdsPower Global.exe",
+						size_bytes: 14820352,
+						mtime_utc: "2026-11-12T10:00:00Z",
+						sha256:
+							"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+						hash_scope: "full",
+						entropy: 6.122,
+						is_packed: false,
+						pe_valid: true,
+						pe_machine: "x64",
+						pe_compile_utc: "2026-11-10T08:30:00Z",
+						is_dll: false,
+						sig_status: "Valid",
+						signer: "SunBrowser Demo Corp",
+						zone_id: -1,
+						flags: [],
+						risk_level: "low",
+					},
+				],
+			},
+			script_static_iocs: {
+				status: "alert",
+				checked_count: 2,
+				high_risk_cnt: 1,
+				items: [
+					{
+						name: "helper_sync.tmp.js",
+						path: "C:\\Users\\[USER_02_c8e1]\\AppData\\Local\\Temp\\helper_sync.tmp.js",
+						sha256:
+							"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+						size_bytes: 18420,
+						mtime_utc: "2026-12-27T01:40:12Z",
+						markers: [
+							"adspower",
+							"commerce_ads",
+							"telegram_bot",
+							"char_decode",
+						],
+						external_urls: [
+							"https://api.telegram.org/bot[REDACTED]/sendMessage",
+						],
+						obfuscation_score: 65,
+						head_preview:
+							"/* Synthetic sample */ const cfg={endpoint:'https://api.telegram.org/bot[API_KEY]', target:'adspower', note:'[REDACTED]'};",
+						risk_level: "high",
+					},
+					{
+						name: "manifest.json",
+						path: "C:\\Users\\[USER_01_a4f9]\\AppData\\Local\\DemoExt\\manifest.json",
+						sha256:
+							"6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+						size_bytes: 540,
+						mtime_utc: "2026-12-27T01:42:00Z",
+						markers: ["commerce_ads"],
+						external_urls: [],
+						obfuscation_score: 0,
+						head_preview:
+							'{"manifest_version":3,"name":"Meta Ad Export Helper (Sample)","permissions":["cookies","nativeMessaging"]}',
+						risk_level: "medium",
+					},
+				],
+			},
+			execution_artifacts: {
+				status: "clean",
+				prefetch_status: "GRANTED",
+				bam_status: "GRANTED",
+				prefetch: [
+					{
+						name: "RUNDLL32.EXE-88A1B2C3.pf",
+						size_bytes: 19240,
+						ctime_utc: "2026-12-27T01:40:15Z",
+						mtime_utc: "2026-12-27T01:40:20Z",
+					},
+					{
+						name: "POWERSHELL.EXE-99D4E5F6.pf",
+						size_bytes: 32110,
+						ctime_utc: "2026-12-27T01:41:02Z",
+						mtime_utc: "2026-12-27T01:41:08Z",
+					},
+				],
+				bam: [
+					{
+						profile_tag: "[USER_01_a4f9]",
+						path: "\\Device\\HarddiskVolume3\\Users\\[USER_01_a4f9]\\Downloads\\Set_up_demo.exe",
+						exec_utc: "2026-12-26T22:11:40Z",
+					},
+					{
+						profile_tag: "[USER_02_c8e1]",
+						path: "\\Device\\HarddiskVolume3\\Windows\\System32\\rundll32.exe",
+						exec_utc: "2026-12-27T01:40:14Z",
+					},
+				],
+				app_switched: [
+					{
+						profile_tag: "[USER_01_a4f9]",
+						app: "AdsPower Global.exe",
+						switches: 24,
+					},
+				],
+				run_mru: [
+					{
+						profile_tag: "[USER_01_a4f9]",
+						slot: "a",
+						command:
+							"powershell -w hidden -file C:\\Users\\[USER_01_a4f9]\\AppData\\Roaming\\sync.ps1",
+					},
+				],
+				recent_lnk: [
+					{
+						profile_tag: "[USER_01_a4f9]",
+						lnk_name: "Set_up_demo.lnk",
+						target_path:
+							"C:\\Users\\[USER_01_a4f9]\\Downloads\\Set_up_demo.exe",
+						arguments: "",
+						mtime_utc: "2026-12-26T22:10:40Z",
+					},
+				],
+				zone_identifier: [
+					{
+						path: "C:\\Users\\[USER_01_a4f9]\\Downloads\\Set_up_demo.exe",
+						zone_id: 3,
+						host_url: "https://downloads.example.invalid/Set_up_demo.exe",
+						referrer_url: "",
+					},
+				],
 			},
 			defender_audit: {
 				status: "alert",
 				threat_count: 1,
 				detection_count: 1,
 				exclusion_count: 2,
-				note: "",
 				exclusions: {
-					paths: ["%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync"],
+					paths: ["C:\\Users\\[USER_01_a4f9]\\AppData\\Local\\Temp"],
 					processes: [],
 					extensions: [".dll"],
 					ips: [],
@@ -72,351 +768,362 @@
 						is_active: false,
 						did_execute: true,
 						resources: [
-							"file:_C:\\Users\\USER-DEMO\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",
+							"file:_C:\\Users\\[USER_01_a4f9]\\AppData\\Local\\Temp\\python311.dll",
 						],
 					},
 				],
 				detections: [
 					{
 						threat_id: "2147900001",
-						detected_at: "2026-12-27T02:18:44Z",
+						detected_at: "2026-12-27T01:44:12Z",
 						process: "C:\\Windows\\System32\\rundll32.exe",
 						action_ok: true,
 						resources: [
-							"%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",
+							"C:\\Users\\[USER_01_a4f9]\\AppData\\Local\\Temp\\python311.dll",
 						],
 					},
 				],
 			},
-			suspicious_drops: {
-				status: "alert",
-				files_checked: 348,
-				flagged_count: 3,
-				high_risk_cnt: 2,
-				items: [
-					{
-						name: "sync_helper.dll",
-						location: "%LOCALAPPDATA%",
-						path: "%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",
-						extension: ".dll",
-						size_kb: 412.5,
-						modified_at: "2026-12-26T23:51:10Z",
-						created_at: "2026-12-26T23:51:10Z",
-						recent_30d: true,
-						sig_status: "NotSigned",
-						signer: "",
-						sha256:
-							"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-						risk: "high",
-					},
-					{
-						name: "update_check.ps1",
-						location: "%APPDATA%",
-						path: "%USERPROFILE%\\AppData\\Roaming\\NetUtilDemo\\update_check.ps1",
-						extension: ".ps1",
-						size_kb: 18.2,
-						modified_at: "2026-12-27T01:09:03Z",
-						created_at: "2026-12-27T01:09:03Z",
-						recent_30d: true,
-						sig_status: "NotSigned",
-						signer: "",
-						sha256:
-							"8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4",
-						risk: "high",
-					},
-					{
-						name: "demo_installer_v2.exe",
-						location: "Downloads",
-						path: "%USERPROFILE%\\Downloads\\demo_installer_v2.exe",
-						extension: ".exe",
-						size_kb: 2940.0,
-						modified_at: "2026-12-10T14:22:00Z",
-						created_at: "2026-12-10T14:22:00Z",
-						recent_30d: true,
-						sig_status: "HashMismatch",
-						signer: "Unknown Demo Publisher",
-						sha256:
-							"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
-						risk: "medium",
-					},
-				],
-			},
-			power_timeline: {
+			mbam_logs: {
 				status: "review",
-				window_days: 30,
-				total_events: 8,
-				off_hours_wakes: 4,
-				events: [
-					{
-						event_id: 507,
-						event_type: "Modern Standby (Exit/Wake)",
-						provider: "Microsoft-Windows-Kernel-Power",
-						time_utc: "2026-12-27T03:12:41Z",
-						local_hour: 3,
-						off_hours: true,
-						summary: "The system is exiting connected standby (Demo event).",
-					},
-					{
-						event_id: 506,
-						event_type: "Modern Standby (Entering)",
-						provider: "Microsoft-Windows-Kernel-Power",
-						time_utc: "2026-12-27T02:44:15Z",
-						local_hour: 2,
-						off_hours: false,
-						summary: "The system is entering connected standby (Demo event).",
-					},
-					{
-						event_id: 107,
-						event_type: "Wake (Kernel-Power Resume)",
-						provider: "Microsoft-Windows-Kernel-Power",
-						time_utc: "2026-12-27T02:05:19Z",
-						local_hour: 2,
-						off_hours: true,
-						summary: "The system has resumed from sleep (Demo event).",
-					},
-					{
-						event_id: 42,
-						event_type: "Sleep (Entering)",
-						provider: "Microsoft-Windows-Kernel-Power",
-						time_utc: "2026-12-26T23:59:10Z",
-						local_hour: 23,
-						off_hours: false,
-						summary: "The system is entering sleep (Demo event).",
-					},
-					{
-						event_id: 1,
-						event_type: "Wake (Power-Troubleshooter)",
-						provider: "Microsoft-Windows-Power-Troubleshooter",
-						time_utc: "2026-12-26T04:18:02Z",
-						local_hour: 4,
-						off_hours: true,
-						summary: "Wake Source: Timer - Scheduled task wake (Demo event).",
-					},
-					{
-						event_id: 107,
-						event_type: "Wake (Kernel-Power Resume)",
-						provider: "Microsoft-Windows-Kernel-Power",
-						time_utc: "2026-12-25T01:49:33Z",
-						local_hour: 1,
-						off_hours: true,
-						summary: "The system has resumed from sleep (Demo event).",
-					},
-					{
-						event_id: 1,
-						event_type: "Wake (Power-Troubleshooter)",
-						provider: "Microsoft-Windows-Power-Troubleshooter",
-						time_utc: "2026-12-24T10:04:11Z",
-						local_hour: 10,
-						off_hours: false,
-						summary: "Wake Source: Power Button (Demo event).",
-					},
-					{
-						event_id: 42,
-						event_type: "Sleep (Entering)",
-						provider: "Microsoft-Windows-Kernel-Power",
-						time_utc: "2026-12-23T22:45:00Z",
-						local_hour: 22,
-						off_hours: false,
-						summary: "The system is entering sleep (Demo event).",
-					},
-				],
+				installed: true,
+				access: "NEEDS_ADMIN",
+				count: 0,
+				items: [],
 			},
-			persistence: {
+			stealth_persistence: {
 				status: "alert",
 				suspicious_count: 3,
 				run_keys: [
 					{
 						hive: "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-						name: "NetUtilSyncDemo",
+						name: "DemoUpdater",
 						command:
-							'rundll32.exe "%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",Init',
+							"powershell.exe -WindowStyle Hidden -File C:\\Users\\[USER_01_a4f9]\\AppData\\Roaming\\sync.ps1",
 						suspicious: true,
-					},
-					{
-						hive: "HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-						name: "SecurityHealth",
-						command: "C:\\Windows\\system32\\SecurityHealthSystray.exe",
-						suspicious: false,
 					},
 				],
 				startup_items: [
 					{
-						scope: "User",
-						name: "DemoCloudSync.lnk",
-						path: "%USERPROFILE%\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\DemoCloudSync.lnk",
-						modified_at: "2026-12-26T23:54:00Z",
+						name: "AdsPower.lnk",
+						path: "C:\\Users\\[USER_01_a4f9]\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\AdsPower.lnk",
+						mtime_utc: "2026-11-12T10:05:00Z",
+						suspicious: false,
 					},
 				],
+				non_ms_services: [],
 				scheduled_tasks: [
 					{
-						name: "DemoHealthRefresh",
-						path: "\\",
+						task_path: "\\",
+						task_name: "DemoBrowserSync",
 						state: "Ready",
-						action:
-							'powershell.exe -WindowStyle Hidden -File "%USERPROFILE%\\AppData\\Roaming\\NetUtilDemo\\update_check.ps1"',
+						hidden: true,
+						author: "[USER_01_a4f9]",
+						command: "rundll32.exe",
+						arguments:
+							"C:\\Users\\[USER_01_a4f9]\\AppData\\Local\\Temp\\python311.dll,Entry",
 						suspicious: true,
 					},
+				],
+				wmi_subs: [
 					{
-						name: "DemoBackupWeekly",
-						path: "\\DemoTools\\",
-						state: "Ready",
-						action: "C:\\Program Files\\DemoBackup\\backup.exe --quiet",
-						suspicious: false,
+						class: "__EventConsumer",
+						name: "DemoConsumer",
+						detail:
+							"powershell.exe -NoP -W Hidden -File C:\\ProgramData\\demo.ps1",
+						suspicious: true,
 					},
 				],
-				auto_services: [
-					{
-						name: "DemoAudioHelper",
-						display: "Demo Audio Control Service",
-						state: "Running",
-						path: "C:\\Program Files\\DemoAudio\\service.exe",
-						suspicious: false,
-					},
-				],
-				hosts_overrides: ["198.51.100.42 verify-example.invalid"],
+				ps_profiles: [],
+				winlogon: {
+					shell: "explorer.exe",
+					userinit: "C:\\Windows\\system32\\userinit.exe,",
+					suspicious: false,
+				},
+				ifeo: [],
+				app_init: { dlls: "", load_enabled: 0, suspicious: false },
+				hkcu_com_hijacks: [],
+				bits_jobs: [],
+				bits_status: "GRANTED",
+				hosts_overrides: ["198.51.100.42 telemetry.example.invalid"],
 			},
-			network_snapshot: {
-				status: "alert",
-				listening_count: 3,
-				outbound_count: 4,
-				suspicious_count: 1,
-				listening: [
+			evtx_timeline: {
+				status: "review",
+				security_status: "ok",
+				total_events: 5,
+				true_wakes: 2,
+				off_hours_wakes: 1,
+				events: [
 					{
-						local_ip: "127.0.0.1",
-						local_port: 44500,
-						pid: 6120,
-						process: "rundll32",
-						path: "%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",
-						suspicious: true,
+						record_id: 88421,
+						utc_timestamp: "2026-12-27T01:44:12Z",
+						channel: "Defender",
+						provider: "Microsoft-Windows-Windows Defender",
+						event_id: 1116,
+						level: "Warning",
+						wake_source: "",
+						is_off_hours: true,
+						summary:
+							"Microsoft Defender Antivirus has detected malware: TrojanSpy:Win32/DemoStealer!ml",
 					},
 					{
-						local_ip: "0.0.0.0",
-						local_port: 445,
-						pid: 4,
-						process: "System",
-						path: "",
-						suspicious: false,
+						record_id: 88418,
+						utc_timestamp: "2026-12-27T01:41:05Z",
+						channel: "PowerShell",
+						provider: "Microsoft-Windows-PowerShell",
+						event_id: 4104,
+						level: "Warning",
+						wake_source: "",
+						is_off_hours: true,
+						summary:
+							"Creating Scriptblock text: ... api.telegram.org/bot[API_KEY] token=[REDACTED]",
 					},
 					{
-						local_ip: "127.0.0.1",
-						local_port: 5173,
-						pid: 4412,
-						process: "node",
-						path: "C:\\Program Files\\nodejs\\node.exe",
-						suspicious: false,
-					},
-				],
-				outbound: [
-					{
-						local_ip: "192.0.2.15",
-						local_port: 53411,
-						remote_ip: "203.0.113.77",
-						remote_port: 8443,
-						pid: 6120,
-						process: "rundll32",
-						path: "%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",
-						suspicious: true,
+						record_id: 88410,
+						utc_timestamp: "2026-12-27T01:38:00Z",
+						channel: "Power-Troubleshooter",
+						provider: "Microsoft-Windows-Power-Troubleshooter",
+						event_id: 1,
+						level: "Information",
+						wake_source: "Timer - Windows will execute 'DemoBrowserSync'",
+						is_off_hours: true,
+						summary:
+							"The system has returned from a low power state. Wake Source: Timer - DemoBrowserSync",
 					},
 					{
-						local_ip: "192.0.2.15",
-						local_port: 53302,
-						remote_ip: "198.51.100.10",
-						remote_port: 443,
-						pid: 3890,
-						process: "chrome",
-						path: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-						suspicious: false,
+						record_id: 88390,
+						utc_timestamp: "2026-12-26T22:13:04Z",
+						channel: "System/SCM",
+						provider: "Service Control Manager",
+						event_id: 7045,
+						level: "Information",
+						wake_source: "",
+						is_off_hours: false,
+						summary: "A service was installed in the system: DemoRemoteHelper",
 					},
 					{
-						local_ip: "192.0.2.15",
-						local_port: 53288,
-						remote_ip: "198.51.100.25",
-						remote_port: 443,
-						pid: 3890,
-						process: "chrome",
-						path: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-						suspicious: false,
-					},
-					{
-						local_ip: "192.0.2.15",
-						local_port: 53110,
-						remote_ip: "203.0.113.12",
-						remote_port: 443,
-						pid: 2104,
-						process: "msedge",
-						path: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-						suspicious: false,
+						record_id: 88340,
+						utc_timestamp: "2026-12-26T16:12:00Z",
+						channel: "Power-Troubleshooter",
+						provider: "Microsoft-Windows-Power-Troubleshooter",
+						event_id: 1,
+						level: "Information",
+						wake_source: "Power Button",
+						is_off_hours: false,
+						summary:
+							"The system has returned from a low power state. Wake Source: Power Button",
 					},
 				],
 			},
-			browser_extensions: {
-				status: "alert",
-				total_count: 3,
-				high_risk_count: 1,
-				items: [
+			rmm_and_network: {
+				status: "review",
+				suspicious_count: 3,
+				rmm_tools: [
+					{ tool: "AnyDesk", source: "installed_app", detail: "8.0.10" },
+				],
+				anydesk_traces: [
 					{
-						browser: "Chrome",
-						profile: "Default",
-						id: "demoextaaaaaaaaaaaaaaaaaaaaaaaaa",
-						name: "Demo PDF FastHelper (Suspicious Sample)",
-						version: "1.9.4",
-						high_risk_permissions: [
-							"cookies",
-							"webRequest",
-							"clipboardRead",
-							"<all_urls>",
-						],
-						permission_count: 7,
-						risk: "high",
+						file: "connection_trace.txt",
+						line: "Incoming  2026-12-27 01:39:11  Peer=[REDACTED]  Accept",
 					},
+				],
+				wininet_proxies: [],
+				winhttp_proxy: "Direct access (no proxy server).",
+				port_proxy: "",
+				firewall_rules: [
 					{
-						browser: "Chrome",
-						profile: "Default",
-						id: "demoextbbbbbbbbbbbbbbbbbbbbbbbbb",
-						name: "Demo Dark Reader Style",
-						version: "4.2.0",
-						high_risk_permissions: ["scripting"],
-						permission_count: 3,
-						risk: "medium",
+						name: "Demo Python Inbound",
+						direction: "Inbound",
+						program:
+							"C:\\Users\\[USER_01_a4f9]\\AppData\\Local\\Programs\\Python\\python.exe",
 					},
+				],
+				dns_cache: [
+					{ entry: "cdn-demo.example.invalid", flagged: false },
+					{ entry: "demo-tunnel.trycloudflare.com", flagged: true },
+				],
+				flagged_dns_cnt: 1,
+				ssh_auth_keys: [
 					{
-						browser: "Edge",
-						profile: "Default",
-						id: "demoextccccccccccccccccccccccccc",
-						name: "Demo Notes Offline",
-						version: "2.0.1",
-						high_risk_permissions: [],
-						permission_count: 1,
-						risk: "low",
+						profile_tag: "[USER_01_a4f9]",
+						exists: true,
+						key_count: 1,
+						mtime_utc: "2026-12-27T01:46:00Z",
+					},
+				],
+				rdp_enabled: false,
+				smb_shares: [
+					{ name: "ADMIN$", path: "C:\\Windows", description: "Remote Admin" },
+				],
+				listening_ports: [
+					{
+						local_addr: "127.0.0.1",
+						local_port: 50325,
+						pid: 4128,
+						process: "AdsPower Global",
+					},
+				],
+				outbound_conns: [
+					{
+						remote_addr: "203.0.113.19",
+						remote_port: 443,
+						pid: 4128,
+						process: "chrome",
 					},
 				],
 			},
 		},
 	};
 
-	/* Clean minimal Lucide-style inline SVG icons (1.75px stroke) */
-	const ICONS = {
-		defender_audit:
-			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4.5 5.6v5.8c0 4.9 3.2 9.1 7.5 10.3 4.3-1.2 7.5-5.4 7.5-10.3V5.6L12 2.5Z"/></svg>',
-		suspicious_drops:
-			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 12v4"/><path d="M12 18h.01"/></svg>',
-		persistence:
-			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>',
-		browser_extensions:
-			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 7V5a2 2 0 0 0-4 0v2H7a2 2 0 0 0-2 2v4h2a2 2 0 0 1 0 4H5v2a2 2 0 0 0 2 2h4v-2a2 2 0 0 1 4 0v2h2a2 2 0 0 0 2-2v-4h-2a2 2 0 0 1 0-4h2V9a2 2 0 0 0-2-2h-2Z"/></svg>',
-		network_snapshot:
-			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>',
-		power_timeline:
-			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>',
+	/* Native Moroccan Darija (Arabic script) dictionary for standard prompt IDs (overrides ASCII-only .ps1 fallbacks) */
+	const DARIJA_PROMPTS = {
+		cloud_adspower: {
+			title: "تشيكي الكونسول ديال AdsPower / Anti-Detect يدوياً",
+			steps: [
+				"من تليفون نقي، شوف Team Members وحيد أي واحد ما كتعرفوش.",
+				"ألغي API keys اللي ما خدامش بيهم وشوف Active Devices / Sessions.",
+				"تأكد من لائحة extensions اللي دايزة بـ sync.",
+			],
+		},
+		cloud_meta_ads: {
+			title: "تشيكي إعدادات Meta / Business Settings يدوياً",
+			steps: [
+				"دخل لـ Business Settings → People و Partners و System Users.",
+				"راجع Admins ديال Ad Accounts و Pages و Instagram.",
+				"فعّل 2FA وراجع آخر التنبيهات الأمنية.",
+			],
+		},
+		cloud_dev_hosting: {
+			title: "راجع تطبيقات وجلسات GitHub و Vercel والإيميل",
+			steps: [
+				"ألغي OAuth apps و tokens و sessions اللي ما كتعرفهمش.",
+				"تشيكي forwarding rules فالإيميل ورقم/إيميل الاسترجاع.",
+				"تأكد من SSH keys اللي مسجّلة فـ GitHub والـ hosting.",
+			],
+		},
+		needs_admin_rerun: {
+			title: "عاود شغّل RUN_CLEANROOM.bat كـ Administrator",
+			steps: [
+				"دير right-click على RUN_CLEANROOM.bat واختار Run as administrator.",
+				"Security EVTX و Prefetch و BAM و Malwarebytes و profiles الآخرين كيحتاجو Admin.",
+			],
+		},
+		mbam_needs_admin: {
+			title: "عاود شغّل RUN_CLEANROOM.bat كـ Administrator على ود Malwarebytes",
+			steps: [
+				"دير right-click على RUN_CLEANROOM.bat واختار Run as administrator.",
+				"كيقرا غير ملفات .json ديال metadata (عمره ما كيقرا .quar ولا .data).",
+			],
+		},
+		unscanned_profiles: {
+			title: "بعض حسابات Windows ما تقدّرش يتفحّصو",
+			steps: [
+				"عاود شغّل RUN_CLEANROOM.bat كـ Administrator باش يتفحّص كل C:\\Users\\*.",
+				"راجع أي حسابات محلية ثانية فـ Windows Settings → Accounts.",
+			],
+		},
+		wifi_online: {
+			title: "فـ الفحوصات الجاية طفي Wi-Fi / فعّل Airplane Mode",
+			steps: [
+				"طفي الإنترنت قبل ما تخدم RUN_CLEANROOM.bat باش يبقى الفحص معزول 100%.",
+				"رجّع الإنترنت غير من بعد ما تشوف cleanroom_report.json.",
+			],
+		},
 	};
 
 	const CARD_ORDER = [
-		"defender_audit",
-		"suspicious_drops",
+		"defender_mbam",
+		"profiles_adspower",
+		"binaries_scripts",
+		"browsers",
+		"execution",
 		"persistence",
-		"browser_extensions",
-		"network_snapshot",
-		"power_timeline",
+		"evtx",
+		"network",
+	];
+
+	const ICONS = {
+		defender_mbam:
+			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4.5 5.6v5.8c0 4.9 3.2 9.1 7.5 10.3 4.3-1.2 7.5-5.4 7.5-10.3V5.6L12 2.5Z"/><path d="m9.2 12.2 2 2 3.8-4"/></svg>',
+		profiles_adspower:
+			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+		binaries_scripts:
+			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 15 2 2 4-4"/></svg>',
+		browsers:
+			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>',
+		execution:
+			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+		persistence:
+			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v6M12 16v6M4.9 4.9l4.2 4.2M14.9 14.9l4.2 4.2M2 12h6M16 12h6M4.9 19.1l4.2-4.2M14.9 9.1l4.2-4.2"/></svg>',
+		evtx: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+		network:
+			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01M6 17.5h.01"/></svg>',
+	};
+
+	const CHECKLIST_STAGES = [
+		{
+			en: "Immediate",
+			ar: "دابا حالاً",
+			items: [
+				{
+					id: "c1",
+					en: "Keep infected PC offline (Airplane Mode)",
+					ar: "خلي البيسي مقطوع من الإنترنت (Airplane Mode)",
+				},
+				{
+					id: "c2",
+					en: "Change key passwords from a clean phone",
+					ar: "بدّل كلمات السر المهمة من تليفون نقي",
+				},
+				{
+					id: "c3",
+					en: "Revoke unknown AdsPower / Meta / GitHub sessions",
+					ar: "ألغي الجلسات الغريبة فـ AdsPower و Meta و GitHub",
+				},
+			],
+		},
+		{
+			en: "Verify PC",
+			ar: "تأكيد البيسي",
+			items: [
+				{
+					id: "c4",
+					en: "Remove Defender exclusions & hijacked .lnk flags",
+					ar: "حيد استثناءات Defender وأعلام --load-extension",
+				},
+				{
+					id: "c5",
+					en: "Run Microsoft Defender Offline Scan",
+					ar: "شغّل Microsoft Defender Offline Scan",
+				},
+				{
+					id: "c6",
+					en: "Review WMI, Scheduled Tasks XML & Run keys",
+					ar: "راجع WMI و Scheduled Tasks و Run keys",
+				},
+			],
+		},
+		{
+			en: "Harden",
+			ar: "الحماية",
+			items: [
+				{
+					id: "c7",
+					en: "Re-enable Tamper Protection & Real-Time Shield",
+					ar: "فعّل Tamper Protection و Real-Time Protection",
+				},
+				{
+					id: "c8",
+					en: "Enable hardware/app 2FA on all business accounts",
+					ar: "فعّل 2FA فكاع الحسابات المهنية",
+				},
+				{
+					id: "c9",
+					en: "If stealer confirmed, clean-reinstall Windows",
+					ar: "إلا تأكد stealer، عاود ثبّت Windows من الزيرو",
+				},
+			],
+		},
 	];
 
 	const I18N = {
@@ -427,21 +1134,30 @@
 			offlinePill: "100% Offline · Private",
 			heroTitle: "Check your Windows PC safely — completely offline.",
 			heroSub:
-				"No passwords, no cookies, no uploads. Everything runs locally on your machine.",
+				"Deep evidence and cryptographic receipts. No passwords, no cookies, no uploads.",
 			step1Title: "Get the offline scanner",
-			step1Caption: "Read-only Windows package · 13 KB",
+			step1Caption: "Read-only v3 package · 12 deep modules · 35 KB",
 			btnDownloadZip: "Download Scanner (ZIP)",
-			step1Line1: "Unzip the folder.",
+			step1Line1: "Unzip the folder and close AdsPower/browsers if possible.",
 			step1Line2: "Turn Wi-Fi or Airplane Mode on (disconnect internet).",
 			step1Line3a: "Right-click",
 			step1Line3b: "and choose Run as administrator.",
+			accessNoteTitle: "What access & steps are needed?",
+			accessNote1:
+				"Run as Administrator: unlocks Security EVTX, Prefetch, BAM, Malwarebytes JSON metadata, and all Windows user profiles.",
+			accessNote2:
+				"Wi-Fi / Airplane Mode ON: keeps the scan completely air-gapped during collection.",
+			accessNote3:
+				"Close browsers / AdsPower: reduces file locks (or continue safely with read-only FileShare.ReadWrite).",
+			accessNote4:
+				"Cloud consoles stay manual: AdsPower team/API keys, Meta Business Settings, and GitHub/Vercel sessions are reviewed manually from a clean device.",
 			viewSourceLink: "View source (.ps1 / .bat)",
 			step2Title: "Inspect your report",
 			step2Caption: "Opened locally via FileReader · 0 bytes uploaded",
 			dropPrefix: "Drop",
 			dropSuffix: "here or click to choose",
-			dropHint: "Found inside Desktop\\CleanRoom_Bundle_* after scanning",
-			btnSample: "Try Sample Report",
+			dropHint: "Found inside Desktop\\CleanRoom_Bundle_* (supports v3 & v1)",
+			btnSample: "Try Sample Report (v3)",
 			step2Foot: "Zero tracking. Zero external requests.",
 			trust1: "Runs in Airplane Mode",
 			trust2: "Never reads passwords or cookies",
@@ -455,6 +1171,7 @@
 			chkHost: "PC name",
 			chkUser: "Username",
 			chkIp: "Local IPs",
+			actionCardTitle: "Action needed from you",
 			checklistTitle: "Recovery checklist",
 			checklistSub: "Saved privately on this device",
 			btnResetChecklist: "Reset progress",
@@ -462,625 +1179,271 @@
 			sourceModalTitle: "Scanner source code",
 			sourceModalSub: "Inspect every line before running it on Windows.",
 			shaLabel: "SHA-256:",
-			netClean: "0 network commands",
-			netCheck: "commands to review",
-			sampleTag: "Sample report",
-			localTag: "Local report",
-			copyBtn: "Copy",
-			copiedShort: "Copied",
-			dropBanner: {
-				activeTitle: "Private 1-Time Drop Active",
-				activeBefore: "Scan offline, then reconnect Wi-Fi briefly and drop ",
-				activeAfter: " below to send it directly in 1 click.",
-				sendingTitle: "Sending report directly…",
-				sendingText:
-					"Uploading your sanitized JSON once to the private receiver.",
-				sentTitle: "Report sent safely ✓ — Turn off Wi-Fi now!",
-				sentText:
-					"Your report was received once and the private link is now permanently closed.",
-				errorTitle: "Private drop unavailable",
-				errorText:
-					"This 1-time drop link is closed or expired. Ask for a fresh link, or click Copy WhatsApp Summary.",
-				tooLargeText:
-					"This report exceeds the 5 MB direct drop limit. Click Copy WhatsApp Summary or Download Clean JSON.",
-				sampleBefore: "Sample report loaded — drop your real ",
-				sampleAfter: " to enable Direct Send.",
-				btnSend: "Send Report Directly",
-				btnSending: "Sending…",
-				btnSent: "Sent safely ✓",
-			},
+			netClean: "0 network calls",
+			netCheck: "matches found",
+			sampleTag: "Sample v3 report",
+			localTag: "Local file",
 			verdicts: {
-				clean: "All Clear",
+				clean: "Clean",
 				review: "Needs Review",
-				alert: "High Risk",
+				alert: "Action Required",
 			},
 			headlines: {
-				clean: "No obvious signs of compromise were found.",
-				review: "A few items need a closer look.",
-				alert: "High-risk signs found. Click the flagged cards below.",
+				clean: "No high-risk receipts found in this scan",
+				review: "Review the flagged evidence and access items below",
+				alert: "High-risk indicators found — review receipts carefully",
 			},
 			pills: {
 				ok: "OK",
-				warnOne: "1 Warning",
-				warnMany: "{n} Warnings",
-				critOne: "1 Critical",
-				critMany: "{n} Critical",
-			},
-			toasts: {
-				sample: "Sample report loaded (synthetic demo data).",
-				loaded: "Report opened locally. Nothing was uploaded.",
-				invalid: "Please choose a valid cleanroom_report.json file.",
-				waCopied: "WhatsApp summary copied.",
-				exported: "Clean JSON downloaded.",
-				resetDone: "Checklist progress cleared.",
-				pathCopied: "Copied to clipboard.",
+				warnOne: "1 flag",
+				warnMany: "{n} flags",
+				critOne: "1 alert",
+				critMany: "{n} alerts",
 			},
 			categories: {
-				defender_audit: {
-					title: "Windows Defender",
-					subtitle: "Threats and antivirus exclusions",
+				defender_mbam: {
+					title: "Defender & Malwarebytes",
+					sub: "Threats, exclusions & MBAM JSON metadata",
 				},
-				suspicious_drops: {
-					title: "Suspicious Files",
-					subtitle: "Unsigned or risky files in user folders",
+				profiles_adspower: {
+					title: "Profiles & AdsPower",
+					sub: "Multi-profile coverage & anti-detects",
+				},
+				binaries_scripts: {
+					title: "Binaries & Temp Scripts",
+					sub: "PE, entropy, Zone.Id & VirusTotal hashes",
+				},
+				browsers: {
+					title: "Browsers & Extensions",
+					sub: "Chrome/Edge/Brave/Opera/Firefox & .lnk",
+				},
+				execution: {
+					title: "Execution Receipts",
+					sub: "Prefetch, BAM, AppSwitched, RunMRU & LNK",
 				},
 				persistence: {
-					title: "Startup & Persistence",
-					subtitle: "Run keys, scheduled tasks, and auto-start services",
+					title: "Persistence & Stealth",
+					sub: "WMI, Tasks XML, PS-Profiles, COM & Hosts",
 				},
-				browser_extensions: {
-					title: "Browser Extensions",
-					subtitle: "IDs and high-risk permissions only (no cookies)",
+				evtx: {
+					title: "EVTX Timeline",
+					sub: "True wakes, PS 4104, SCM 7045 & Security",
 				},
-				network_snapshot: {
-					title: "Network & Hosts",
-					subtitle: "Active connections and modified hosts entries",
+				network: {
+					title: "Remote Access & Network",
+					sub: "RMM, Proxy, Firewall, DNS, SSH & Ports",
 				},
-				power_timeline: {
-					title: "Power & Sleep Timeline",
-					subtitle: "Unexpected wake events (42, 1, 107, 506, 507)",
-				},
+			},
+			drop: {
+				activeTitle: "Direct private return link ready",
+				activeText:
+					"After you load your real cleanroom_report.json, click Send Report Directly to deliver it once to the reviewer's receiver. Nothing is sent automatically.",
+				btnSend: "Send Report Directly",
+				btnSending: "Sending…",
+				btnSent: "Report Sent",
+				sentTitle: "Report delivered (1-shot complete)",
+				sentText:
+					"Your sanitized report was received and this link is now closed.",
+				sampleBlocked:
+					"Direct send is disabled for the sample report. Load your own cleanroom_report.json first.",
+				tooLarge:
+					"Report exceeds the 5 MB direct-drop limit. Use Download Clean JSON instead.",
+				errorTitle: "Could not send directly",
+				errorText:
+					"Receiver unreachable or expired. Use Copy WhatsApp Summary or Download Clean JSON.",
+			},
+			toasts: {
+				copied: "Copied to clipboard",
+				exported: "Sanitized JSON downloaded",
+				invalidJson: "Not a valid CleanRoom JSON report",
+				reset: "Checklist reset",
 			},
 		},
 		ar: {
 			dir: "rtl",
 			langBtn: "EN",
-			pageTitle: "CleanRoom — فحص آمن لحاسوب Windows بدون إنترنت",
+			pageTitle: "CleanRoom — فحص Windows بأمان وبدون إنترنت",
 			offlinePill: "100% أوفلاين · خاص",
-			heroTitle: "افحص حاسوب Windows بأمان — بدون إنترنت نهائياً.",
+			heroTitle: "فحص البيسي Windows ديالك بأمان — أوفلاين كامل.",
 			heroSub:
-				"بدون كلمات سر، بدون كوكيز، بدون رفع أي ملف. كل شيء يبقى على جهازك فقط.",
-			step1Title: "حمّل أداة الفحص الأوفلاين",
-			step1Caption: "حزمة قراءة فقط لـ Windows · حجم 13 KB",
-			btnDownloadZip: "تحميل السكانر (ZIP)",
-			step1Line1: "فك الضغط عن المجلد.",
-			step1Line2: "شغّل وضع الطيران أو أطفئ Wi-Fi (اقطع الإنترنت).",
-			step1Line3a: "اضغط بالزر الأيمن على",
-			step1Line3b: "ثم اختر التشغيل كمسؤول (Run as administrator).",
-			viewSourceLink: "عرض الكود المصدري (.ps1 / .bat)",
-			step2Title: "اعرض تقريرك",
-			step2Caption: "يُفتح محلياً عبر FileReader · صفر بايت يُرسل",
-			dropPrefix: "اسحب ملف",
-			dropSuffix: "هنا أو اضغط للاختيار",
-			dropHint: "تجد الملف داخل Desktop\\CleanRoom_Bundle_* بعد انتهاء الفحص",
-			btnSample: "جرّب تقريراً تجريبياً",
-			step2Foot: "بدون تتبع. بدون أي اتصال خارجي.",
-			trust1: "يعمل في وضع الطيران",
-			trust2: "لا يقرأ كلمات السر أو الكوكيز",
-			trust3: "لا يشغّل أي ملف مفحوص",
-			dropAnywhere: "أفلت cleanroom_report.json لفتحه محلياً",
+				"أدلة وإيصالات تشفيرية دقيقة. بلا باسووردات، بلا كوكيز، وبلا رفع ملفات.",
+			step1Title: "تيليشارجي الفاحص أوفلاين",
+			step1Caption: "حزمة v3 للقراءة فقط · 12 وحدة · 35 KB",
+			btnDownloadZip: "تحميل الفاحص (ZIP)",
+			step1Line1: "فكّ الضغط وسدّ AdsPower والمتصفحات إلا قدرتي.",
+			step1Line2: "طفي Wi-Fi ولا فعّل Airplane Mode (اقطع الإنترنت).",
+			step1Line3a: "دير right-click على",
+			step1Line3b: "واختار Run as administrator.",
+			accessNoteTitle: "شنو الـ Access والخطوات اللي خاصك؟",
+			accessNote1:
+				"Run as Administrator: كيحل Security EVTX و Prefetch و BAM وملفات Malwarebytes .json وجميع حسابات Windows.",
+			accessNote2:
+				"Wi-Fi طافي / Airplane Mode: كيخلي الفحص معزول 100% بلا إنترنت.",
+			accessNote3:
+				"سدّ المتصفحات و AdsPower: كينقص أقفال الملفات (وإلا بقاو محلولين كيكمل بأمان بـ FileShare.ReadWrite).",
+			accessNote4:
+				"لوحات Cloud كتتشيكى يدوياً: فريق AdsPower و API keys و Meta Business Settings و GitHub/Vercel من تليفون نقي.",
+			viewSourceLink: "شوف الكود (.ps1 / .bat)",
+			step2Title: "حلّل التقرير ديالك",
+			step2Caption: "كيتحل محلياً فالمتصفح · 0 بايت مرفوع",
+			dropPrefix: "حطّ",
+			dropSuffix: "هنا ولا كليكي تختارو",
+			dropHint: "تلقاه وسط Desktop\\CleanRoom_Bundle_* (كيدعم v3 و v1)",
+			btnSample: "جرّب تقرير تجريبي (v3)",
+			step2Foot: "صفر تتبع. صفر اتصالات خارجية.",
+			trust1: "كيخدم فـ Airplane Mode",
+			trust2: "عمره ما كيقرا باسووردات ولا كوكيز",
+			trust3: "عمره ما كيشغّل الملفات المفحوصة",
+			dropAnywhere: "حطّ cleanroom_report.json باش يتحل محلياً",
 			btnWhatsapp: "نسخ ملخص واتساب",
-			btnCopied: "تم النسخ!",
+			btnCopied: "تنسخ!",
 			btnDownloadJson: "تحميل JSON منقّى",
-			btnLoadAnother: "فتح تقرير آخر",
-			privacyLabel: "إخفاء عند النسخ أو التحميل:",
+			btnLoadAnother: "ملف آخر",
+			privacyLabel: "خبّي عند النسخ أو التحميل:",
 			chkHost: "اسم الجهاز",
 			chkUser: "اسم المستخدم",
-			chkIp: "العناوين المحلية",
-			checklistTitle: "قائمة خطة الاسترجاع",
-			checklistSub: "محفوظة على هذا الجهاز فقط",
-			btnResetChecklist: "إعادة الضبط",
-			footerNote: "CleanRoom · مفتوح المصدر (MIT) · يعمل 100% في متصفحك",
-			sourceModalTitle: "الكود المصدري للسكانر",
-			sourceModalSub: "راجع كل سطر قبل تشغيله على Windows.",
-			shaLabel: "بصمة SHA-256:",
-			netClean: "0 أوامر شبكة",
-			netCheck: "أوامر تحتاج مراجعة",
-			sampleTag: "تقرير تجريبي",
-			localTag: "تقرير محلي",
-			copyBtn: "نسخ",
-			copiedShort: "نُسخ",
-			dropBanner: {
-				activeTitle: "رابط إرسال خاص (لمرة واحدة) مفعّل",
-				activeBefore: "سكاني أوفلاين، من بعد شغّل الويفي غير شوية، طيّح ",
-				activeAfter: " لتحت وكليكي باش يتصيفط مباشرة.",
-				sendingTitle: "جاري إرسال التقرير مباشرة…",
-				sendingText: "يتم إرسال ملف JSON المنقّى مرة واحدة للمستقبل الخاص.",
-				sentTitle: "تم إرسال التقرير بأمان ✓ — تقدر تسدّ الويفي دابا!",
-				sentText: "وصل التقرير بنجاح وتسدّ الرابط الخاص نهائياً.",
-				errorTitle: "تعذّر الإرسال المباشر",
-				errorText:
-					"هاد الرابط ديال مرة واحدة تسدّ ولا سالا وقتو. طلب رابط جديد، ولا كليكي على نسخ ملخص واتساب.",
-				tooLargeText:
-					"حجم التقرير أكثر من 5 MB. كليكي على نسخ ملخص واتساب أو تحميل JSON منقّى.",
-				sampleBefore: "تقرير تجريبي — طيّح ملف ",
-				sampleAfter: " الحقيقي باش يتفعّل زر الإرسال المباشر.",
-				btnSend: "إرسال التقرير مباشرة",
-				btnSending: "جاري الإرسال…",
-				btnSent: "تم الإرسال ✓",
-			},
-			verdicts: {
-				clean: "سليم",
-				review: "يحتاج مراجعة",
-				alert: "خطر مرتفع",
-			},
+			chkIp: "IPs المحلية",
+			actionCardTitle: "خطوات مطلوبة منك",
+			checklistTitle: "قائمة الاسترجاع",
+			checklistSub: "محفوظة محلياً غير فهاد الجهاز",
+			btnResetChecklist: "مسح التقدم",
+			footerNote: "CleanRoom · مفتوح المصدر (MIT) · كيخدم 100% فالمتصفح",
+			sourceModalTitle: "كود الفاحص",
+			sourceModalSub: "راجع كل سطر قبل ما تشغّلو على Windows.",
+			shaLabel: "SHA-256:",
+			netClean: "0 اتصالات شبكة",
+			netCheck: "نتائج للمراجعة",
+			sampleTag: "تقرير تجريبي v3",
+			localTag: "ملف محلي",
+			verdicts: { clean: "سليم", review: "خاصو مراجعة", alert: "إجراء مطلوب" },
 			headlines: {
-				clean: "لم يُعثر على مؤشرات اختراق واضحة.",
-				review: "توجد بعض العناصر التي تستحق المراجعة.",
-				alert: "تم رصد مؤشرات خطر مرتفع. اضغط على البطاقات المميزة أدناه.",
+				clean: "ما بان حتى مؤشر خطير فهاد الفحص",
+				review: "راجع الأدلة وعناصر الصلاحية لتحت",
+				alert: "تلقاو مؤشرات خطيرة — راجع الإيصالات مزيان",
 			},
 			pills: {
 				ok: "سليم",
-				warnOne: "تحذير واحد",
-				warnMany: "{n} تحذيرات",
+				warnOne: "تنبيه واحد",
+				warnMany: "{n} تنبيهات",
 				critOne: "خطر واحد",
-				critMany: "{n} عناصر حرجة",
-			},
-			toasts: {
-				sample: "تم تحميل التقرير التجريبي (بيانات اصطناعية آمنة).",
-				loaded: "تم فتح التقرير محلياً. لم يُرفع أي شيء.",
-				invalid: "الرجاء اختيار ملف cleanroom_report.json صالح.",
-				waCopied: "تم نسخ ملخص واتساب المنقّى.",
-				exported: "تم تحميل ملف JSON المنقّى.",
-				resetDone: "تم تصفير قائمة الاسترجاع.",
-				pathCopied: "تم النسخ إلى الحافظة.",
+				critMany: "{n} أخطار",
 			},
 			categories: {
-				defender_audit: {
-					title: "Windows Defender",
-					subtitle: "التهديدات والاستثناءات المضافة لمضاد الفيروسات",
+				defender_mbam: {
+					title: "Defender و Malwarebytes",
+					sub: "التهديدات والاستثناءات وملفات JSON",
 				},
-				suspicious_drops: {
-					title: "ملفات مشبوهة",
-					subtitle: "ملفات غير موقّعة أو عالية الخطورة في مجلدات المستخدم",
+				profiles_adspower: {
+					title: "الحسابات و AdsPower",
+					sub: "تغطية Windows Profiles و Anti-Detect",
+				},
+				binaries_scripts: {
+					title: "الملفات والسكريبتات",
+					sub: "PE و Entropy و Zone.Id و VirusTotal",
+				},
+				browsers: {
+					title: "المتصفحات والإضافات",
+					sub: "Chrome/Edge/Brave/Opera/Firefox و .lnk",
+				},
+				execution: {
+					title: "إيصالات التشغيل",
+					sub: "Prefetch و BAM و RunMRU و LNK",
 				},
 				persistence: {
-					title: "التشغيل التلقائي والثبات",
-					subtitle: "مفاتيح Run والمهام المجدولة والخدمات",
+					title: "الاستمرارية والتخفي",
+					sub: "WMI و Tasks XML و COM و Hosts",
 				},
-				browser_extensions: {
-					title: "إضافات المتصفح",
-					subtitle: "المعرّفات والصلاحيات الخطيرة فقط (بدون كوكيز)",
+				evtx: {
+					title: "سجل أحداث EVTX",
+					sub: "استيقاظ حقيقي و PS 4104 و SCM 7045",
 				},
-				network_snapshot: {
-					title: "الشبكة وملف Hosts",
-					subtitle: "الاتصالات النشطة وتعديلات hosts",
+				network: {
+					title: "الوصول عن بُعد والشبكة",
+					sub: "RMM و Proxy و Firewall و DNS و SSH",
 				},
-				power_timeline: {
-					title: "سجل الطاقة والسكون",
-					subtitle: "أحداث الاستيقاظ غير المتوقعة (42, 1, 107, 506, 507)",
-				},
+			},
+			drop: {
+				activeTitle: "رابط إرسال خاص (مرة واحدة) واجد",
+				activeText:
+					"من بعد ما تحط cleanroom_report.json الحقيقي ديالك، كليكي إرسال التقرير مباشرة. ما كيتصيفط والو أوتوماتيكياً.",
+				btnSend: "إرسال التقرير مباشرة",
+				btnSending: "كيتصيفط…",
+				btnSent: "تصيفط التقرير",
+				sentTitle: "وصل التقرير بنجاح (رابط مسدود)",
+				sentText: "وصل التقرير المنقّى وهاد الرابط تسدّ نهائياً.",
+				sampleBlocked:
+					"الإرسال المباشر معطّل للتقرير التجريبي. حط التقرير الحقيقي ديالك الأول.",
+				tooLarge: "حجم التقرير فات 5 MB. استعمل تحميل JSON منقّى.",
+				errorTitle: "تعذّر الإرسال المباشر",
+				errorText:
+					"الرابط سالا ولا ما واصلش. استعمل نسخ ملخص واتساب أو تحميل JSON.",
+			},
+			toasts: {
+				copied: "تنسخ بنجاح",
+				exported: "تحمّل JSON منقّى",
+				invalidJson: "هاد الملف ماشي تقرير CleanRoom صالح",
+				reset: "تم مسح التقدم",
 			},
 		},
 	};
 
-	/* 3-Stage Recovery Checklist — exactly 9 focused items (0/9 done) */
-	const CHECKLIST_STAGES = [
-		{
-			id: "now",
-			en: "Now",
-			ar: "الآن",
-			items: [
-				{
-					id: "now_1",
-					enT: "Disconnect internet",
-					enD: "Turn on Airplane Mode or unplug Ethernet until review is done.",
-					arT: "اقطع الإنترنت فوراً",
-					arD: "شغّل وضع الطيران أو افصل الكابل حتى تنهي المراجعة.",
-				},
-				{
-					id: "now_2",
-					enT: "Keep the scan folder on a clean USB",
-					enD: "Save CleanRoom_Bundle_* before deleting any files or resetting.",
-					arT: "احتفظ بمجلد الفحص على USB نقي",
-					arD: "احفظ CleanRoom_Bundle_* قبل حذف أي ملف أو فرمطة الجهاز.",
-				},
-				{
-					id: "now_3",
-					enT: "Use a separate clean device for accounts",
-					enD: "Do not change passwords or sign in from the flagged PC.",
-					arT: "استعمل جهازاً آخر سليماً لحساباتك",
-					arD: "لا تغيّر كلمات السر أو تسجّل الدخول من الحاسوب المشكوك فيه.",
-				},
-			],
-		},
-		{
-			id: "day",
-			en: "Within 24h",
-			ar: "خلال 24 ساعة",
-			items: [
-				{
-					id: "day_1",
-					enT: "Lock primary email & recovery",
-					enD: "Change password, log out all sessions, check forwarding rules, enable 2FA.",
-					arT: "أغلق الإيميل الرئيسي والاسترجاع",
-					arD: "غيّر كلمة السر، أنهِ الجلسات، راجع التحويل التلقائي، وفعّل 2FA.",
-				},
-				{
-					id: "day_2",
-					enT: "Rotate critical tokens & sessions",
-					enD: "Revoke API keys, cloud/ad-account tokens, and sign out all devices.",
-					arT: "جدّد المفاتيح والجلسات الحساسة",
-					arD: "ألغِ مفاتيح API وجلسات السحابة والحسابات الإعلانية على كل الأجهزة.",
-				},
-				{
-					id: "day_3",
-					enT: "Pause browser sync & audit extensions",
-					enD: "Remove high-risk extensions before syncing any profile to a new PC.",
-					arT: "أوقف مزامنة المتصفح وراجع الإضافات",
-					arD: "احذف الإضافات الخطيرة قبل مزامنة الحساب مع جهاز جديد.",
-				},
-			],
-		},
-		{
-			id: "week",
-			en: "This Week",
-			ar: "هذا الأسبوع",
-			items: [
-				{
-					id: "week_1",
-					enT: "Clean Windows reinstall via official USB",
-					enD: "Build official Microsoft install media on a clean PC and wipe partitions.",
-					arT: "إعادة تثبيت Windows نظيف عبر USB رسمي",
-					arD: "أنشئ وسائط التثبيت من موقع Microsoft على جهاز سليم وامسح الأقسام.",
-				},
-				{
-					id: "week_2",
-					enT: "Check bank & billing statements",
-					enD: "Dispute any unauthorized charges and confirm card limits.",
-					arT: "راجع كشوفات البنك والفواتير",
-					arD: "اعترض على أي معاملات غير معروفة وتأكد من حدود البطاقة.",
-				},
-				{
-					id: "week_3",
-					enT: "Re-run CleanRoom to confirm All Clear",
-					enD: "Run the offline scanner again on the rebuilt PC and verify 0 exclusions.",
-					arT: "أعد تشغيل CleanRoom للتأكد من سلامة الجهاز",
-					arD: "شغّل الفحص الأوفلاين على النظام الجديد وتأكد من عدم وجود استثناءات.",
-				},
-			],
-		},
-	];
-
-	/* State */
-	let lang = safeGet(STORAGE_LANG) === "ar" ? "ar" : "en";
-	let theme = safeGet(STORAGE_THEME) === "dark" ? "dark" : "light";
-	let currentReport = null;
-	let currentSourceKind = "sample"; // "sample" | "local"
-	let currentFileName = "";
-	let selectedCategory = null;
-	let sourceCache = { ps1: null, bat: null };
-	let activeSourceTab = "ps1";
-	let toastTimer = null;
-	let waResetTimer = null;
-	let dragDepth = 0;
-
-	/* Opt-In Direct 1-Shot Drop state (strictly in-memory only; NEVER persisted) */
-	const DROP_MAX_BYTES = 5 * 1024 * 1024;
-	const DROP_PROD_RE = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i;
-	const DROP_LOCAL_RE = /^http:\/\/127\.0\.0\.1:(\d{2,5})$/i;
-	const DROP_TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
-	let dropEndpoint = null;
-	let dropToken = null;
-	let dropActive = false;
-	let dropStatus = "idle"; // "idle" | "active" | "sending" | "sent" | "error" | "too_large"
-	let dropClosed = false;
-	let dropSentSha = "";
-	let dropSentBytes = 0;
-
-	function parseOptInDropParams() {
-		const rawHash = window.location.hash ? window.location.hash.slice(1) : "";
-		const rawSearch = window.location.search
-			? window.location.search.slice(1)
-			: "";
-		const hashParams = new URLSearchParams(rawHash);
-		const searchParams = new URLSearchParams(rawSearch);
-		const hasDrop = hashParams.has("drop") || searchParams.has("drop");
-		const hasToken = hashParams.has("t") || searchParams.has("t");
-		const params = hashParams.has("drop") ? hashParams : searchParams;
-
-		if (hasDrop || hasToken) {
-			try {
-				if (
-					window.history &&
-					typeof window.history.replaceState === "function"
-				) {
-					window.history.replaceState(null, "", window.location.pathname);
-				}
-			} catch (e) {}
-		}
-
-		if (!hasDrop || !hasToken) return;
-		const candidateDrop = String(params.get("drop") || "").trim();
-		const candidateToken = String(params.get("t") || "").trim();
-		if (!DROP_TOKEN_RE.test(candidateToken)) return;
-
-		let validOrigin = false;
-		if (DROP_PROD_RE.test(candidateDrop)) {
-			validOrigin = true;
-		} else {
-			const localMatch = candidateDrop.match(DROP_LOCAL_RE);
-			if (localMatch) {
-				const portNum = Number(localMatch[1]);
-				if (portNum >= 1 && portNum <= 65535) validOrigin = true;
-			}
-		}
-		if (!validOrigin) return;
-
-		dropEndpoint = candidateDrop;
-		dropToken = candidateToken;
-		dropActive = true;
-		dropStatus = "active";
-		dropClosed = false;
-	}
-
-	function formatBytes(n) {
-		const num = Number(n || 0);
-		if (num >= 1024 * 1024) return (num / (1024 * 1024)).toFixed(2) + " MB";
-		if (num >= 1024) return (num / 1024).toFixed(1) + " KB";
-		return num + " B";
-	}
-
-	function setTextWithFileCode(el, before, after) {
-		el.textContent = "";
-		el.appendChild(document.createTextNode(before));
-		const code = document.createElement("code");
-		code.className = "ltr-code";
-		code.setAttribute("dir", "ltr");
-		code.textContent = "cleanroom_report.json";
-		el.appendChild(code);
-		el.appendChild(document.createTextNode(after));
-	}
-
-	function renderDropUi() {
-		const banner = document.getElementById("drop-banner");
-		const sendBtn = document.getElementById("btn-send-direct");
-		const sendLabel = document.getElementById("btn-send-direct-label");
-		const waBtn = document.getElementById("btn-whatsapp");
-		const sampleNote = document.getElementById("drop-sample-note");
-
-		if (!dropActive) {
-			banner.hidden = true;
-			sendBtn.hidden = true;
-			sampleNote.hidden = true;
-			waBtn.classList.add("btn-primary");
-			waBtn.classList.remove("btn-secondary");
-			return;
-		}
-
-		const db = I18N[lang].dropBanner;
-		const titleEl = document.getElementById("drop-banner-title");
-		const textEl = document.getElementById("drop-banner-text");
-		const metaEl = document.getElementById("drop-banner-meta");
-		const iconActive = document.getElementById("drop-icon-active");
-		const iconSent = document.getElementById("drop-icon-sent");
-		const iconError = document.getElementById("drop-icon-error");
-
-		banner.hidden = false;
-		iconActive.hidden = true;
-		iconSent.hidden = true;
-		iconError.hidden = true;
-		metaEl.hidden = true;
-
-		if (dropStatus === "sent") {
-			banner.setAttribute("data-state", "sent");
-			iconSent.hidden = false;
-			titleEl.textContent = db.sentTitle;
-			textEl.textContent = db.sentText;
-			const parts = [];
-			if (/^[a-f0-9]{12,64}$/i.test(dropSentSha)) {
-				parts.push("SHA-256: " + dropSentSha.slice(0, 12));
-			}
-			if (dropSentBytes > 0) {
-				parts.push(formatBytes(dropSentBytes));
-			}
-			if (parts.length > 0) {
-				metaEl.textContent = parts.join(" · ");
-				metaEl.hidden = false;
-			}
-		} else if (dropStatus === "error" || dropStatus === "too_large") {
-			banner.setAttribute("data-state", "error");
-			iconError.hidden = false;
-			titleEl.textContent = db.errorTitle;
-			textEl.textContent =
-				dropStatus === "too_large" ? db.tooLargeText : db.errorText;
-		} else if (dropStatus === "sending") {
-			banner.setAttribute("data-state", "active");
-			iconActive.hidden = false;
-			titleEl.textContent = db.sendingTitle;
-			textEl.textContent = db.sendingText;
-		} else {
-			banner.setAttribute("data-state", "active");
-			iconActive.hidden = false;
-			titleEl.textContent = db.activeTitle;
-			setTextWithFileCode(textEl, db.activeBefore, db.activeAfter);
-		}
-
-		const isLocalReport =
-			Boolean(currentReport) && currentSourceKind === "local";
-		const isSampleReport =
-			Boolean(currentReport) && currentSourceKind === "sample";
-
-		if (isSampleReport && dropStatus !== "sent") {
-			sampleNote.hidden = false;
-			setTextWithFileCode(sampleNote, db.sampleBefore, db.sampleAfter);
-		} else {
-			sampleNote.hidden = true;
-		}
-
-		if (isLocalReport) {
-			sendBtn.hidden = false;
-			waBtn.classList.remove("btn-primary");
-			waBtn.classList.add("btn-secondary");
-			if (dropStatus === "sent") {
-				sendLabel.textContent = db.btnSent;
-				sendBtn.disabled = true;
-			} else if (dropStatus === "sending") {
-				sendLabel.textContent = db.btnSending;
-				sendBtn.disabled = true;
-			} else if (dropClosed || !dropToken) {
-				sendLabel.textContent = db.btnSend;
-				sendBtn.disabled = true;
-			} else {
-				sendLabel.textContent = db.btnSend;
-				sendBtn.disabled = false;
-			}
-		} else {
-			sendBtn.hidden = true;
-			waBtn.classList.add("btn-primary");
-			waBtn.classList.remove("btn-secondary");
-		}
-	}
-
-	async function sendReportDirectly() {
-		if (
-			!dropActive ||
-			!dropEndpoint ||
-			!dropToken ||
-			dropClosed ||
-			dropStatus === "sending" ||
-			dropStatus === "sent"
-		) {
-			return;
-		}
-		if (!currentReport || currentSourceKind !== "local") return;
-
-		const clean = buildRedactedReport(currentReport);
-		if (!clean || typeof clean !== "object" || Array.isArray(clean)) {
-			showToast(I18N[lang].toasts.invalid);
-			return;
-		}
-
-		const payload = JSON.stringify(clean);
-		const byteLen =
-			typeof TextEncoder === "function"
-				? new TextEncoder().encode(payload).length
-				: payload.length;
-		if (byteLen > DROP_MAX_BYTES) {
-			dropStatus = "too_large";
-			renderDropUi();
-			return;
-		}
-
-		const endpoint = dropEndpoint;
-		const token = dropToken;
-		dropStatus = "sending";
-		renderDropUi();
-
+	/* Helpers */
+	function safeGet(k) {
 		try {
-			const res = await fetch(endpoint + "/upload", {
-				method: "POST",
-				mode: "cors",
-				credentials: "omit",
-				headers: {
-					"Content-Type": "application/json",
-					"X-CleanRoom-Token": token,
-				},
-				body: payload,
-			});
-
-			if (res.ok) {
-				let data = null;
-				try {
-					data = await res.json();
-				} catch (e) {}
-				if (data && data.ok === true) {
-					dropStatus = "sent";
-					dropClosed = true;
-					dropToken = null;
-					dropEndpoint = null;
-					dropSentSha = typeof data.sha256 === "string" ? data.sha256 : "";
-					dropSentBytes = Number(data.bytes || byteLen);
-					renderDropUi();
-					window.scrollTo({ top: 0, behavior: "smooth" });
-					return;
-				}
-			}
-
-			if (res.status === 410 || res.status === 403) {
-				dropClosed = true;
-				dropToken = null;
-				dropEndpoint = null;
-			}
-			dropStatus = res.status === 413 ? "too_large" : "error";
-			renderDropUi();
-			window.scrollTo({ top: 0, behavior: "smooth" });
-		} catch (e) {
-			dropStatus = "error";
-			renderDropUi();
-			window.scrollTo({ top: 0, behavior: "smooth" });
-		}
-	}
-
-	/* Safe storage helpers */
-	function safeGet(key) {
-		try {
-			return localStorage.getItem(key);
+			return window.localStorage.getItem(k);
 		} catch (e) {
 			return null;
 		}
 	}
-
-	function safeSet(key, val) {
+	function safeSet(k, v) {
 		try {
-			localStorage.setItem(key, val);
+			window.localStorage.setItem(k, v);
 		} catch (e) {}
 	}
-
-	/* Strict HTML escaper — EVERY dynamic string must pass through esc() or textContent */
-	function esc(val) {
-		return String(val === null || val === undefined ? "" : val)
-			.replace(/&/g, "&amp;")
-			.replace(/</g, "&lt;")
-			.replace(/>/g, "&gt;")
-			.replace(/"/g, "&quot;")
-			.replace(/'/g, "&#39;");
+	function esc(v) {
+		return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
+			return c === "&"
+				? "&amp;"
+				: c === "<"
+					? "&lt;"
+					: c === ">"
+						? "&gt;"
+						: c === '"'
+							? "&quot;"
+							: "&#39;";
+		});
 	}
-
 	function showToast(msg) {
 		const el = document.getElementById("toast");
+		if (!el) return;
 		el.textContent = msg;
 		el.classList.add("show");
-		clearTimeout(toastTimer);
-		toastTimer = setTimeout(function () {
+		clearTimeout(showToast._t);
+		showToast._t = setTimeout(function () {
 			el.classList.remove("show");
-		}, 2600);
+		}, 2200);
 	}
-
 	function copyText(text, onDone) {
 		if (navigator.clipboard && navigator.clipboard.writeText) {
-			navigator.clipboard
-				.writeText(text)
-				.then(function () {
+			navigator.clipboard.writeText(text).then(
+				function () {
 					if (onDone) onDone();
-				})
-				.catch(function () {
+				},
+				function () {
 					fallbackCopy(text);
 					if (onDone) onDone();
-				});
+				},
+			);
 		} else {
 			fallbackCopy(text);
 			if (onDone) onDone();
 		}
 	}
-
 	function fallbackCopy(text) {
 		const ta = document.createElement("textarea");
 		ta.value = text;
-		ta.setAttribute("readonly", "");
 		ta.style.position = "fixed";
 		ta.style.opacity = "0";
-		ta.style.top = "-9999px";
 		document.body.appendChild(ta);
 		ta.select();
 		try {
@@ -1088,52 +1451,71 @@
 		} catch (e) {}
 		document.body.removeChild(ta);
 	}
-
-	/* Redaction helpers (identical security model to v1) */
-	function redactSecrets(s) {
-		if (typeof s !== "string") return s;
-		return s
-			.replace(
-				/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-				"[REDACTED:JWT]",
-			)
-			.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/gi, "[REDACTED:BEARER]")
-			.replace(/\bgh[pousr]_[A-Za-z0-9_]{20,}\b/gi, "[REDACTED:GH_TOKEN]")
-			.replace(/\bsk-[A-Za-z0-9_-]{20,}\b/g, "[REDACTED:SK_KEY]")
-			.replace(/\bAIza[0-9A-Za-z_-]{30,}\b/g, "[REDACTED:G_API_KEY]")
-			.replace(
-				/\b(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*["']?[^\s"',;]{6,}/gi,
-				"$1=[REDACTED]",
-			);
+	function formatBytes(n) {
+		const num = Number(n || 0);
+		if (num >= 1024 * 1024) return (num / (1024 * 1024)).toFixed(2) + " MB";
+		if (num >= 1024) return (num / 1024).toFixed(1) + " KB";
+		return num + " B";
 	}
-
+	function normalizeLevel(st) {
+		const s = String(st || "").toLowerCase();
+		if (s === "alert" || s === "action_required" || s === "high")
+			return "alert";
+		if (s === "review" || s === "medium" || s === "warn" || s === "needs_admin")
+			return "review";
+		return "clean";
+	}
 	function isLocalIp(ip) {
-		if (typeof ip !== "string") return false;
-		return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|192\.0\.2\.|0\.0\.0\.0|::1|fe80:)/i.test(
-			ip.trim(),
+		return /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.|::1|fe80:)/i.test(
+			String(ip || ""),
 		);
 	}
-
+	function redactSecrets(s) {
+		let out = String(s == null ? "" : s);
+		out = out.replace(
+			/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+			"[JWT]",
+		);
+		out = out.replace(
+			/\b(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}|EAAB[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]+|bot\d+:[A-Za-z0-9_-]{20,})\b/g,
+			"[API_KEY]",
+		);
+		out = out.replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[EMAIL]");
+		return out;
+	}
 	function buildRedactedReport(report) {
 		const stripHost = document.getElementById("chk-strip-host").checked;
 		const stripUser = document.getElementById("chk-strip-user").checked;
 		const stripIp = document.getElementById("chk-strip-ip").checked;
-		const sys = (report && report.modules && report.modules.system_info) || {};
-		const rawHost = typeof sys.hostname === "string" ? sys.hostname : "";
-		const rawUser = typeof sys.username === "string" ? sys.username : "";
+		const sys = (report.modules && report.modules.system_info) || {};
+		const rawHost =
+			stripHost && sys.hostname && sys.hostname !== "REDACTED"
+				? sys.hostname
+				: "";
+		const rawUser =
+			stripUser &&
+			sys.username &&
+			sys.username !== "REDACTED" &&
+			!/^\[USER_/.test(sys.username)
+				? sys.username
+				: "";
 
 		function walk(val, key) {
-			if (val === null || val === undefined) return val;
+			if (val == null) return val;
 			if (typeof val === "string") {
+				if (key === "sha256" || key === "hash" || key === "thumbprint")
+					return val;
 				let s = redactSecrets(val);
-				if (stripHost && key === "hostname") return "[HOST-REDACTED]";
-				if (stripUser && key === "username") return "[USER-REDACTED]";
-				if (stripHost && rawHost.length > 2)
-					s = s.split(rawHost).join("[HOST-REDACTED]");
-				if (stripUser && rawUser.length > 2)
-					s = s.split(rawUser).join("[USER-REDACTED]");
-				if (stripIp && key === "local_ip") return "[LOCAL-IP]";
-				if (stripIp && isLocalIp(s)) return "[LOCAL-IP]";
+				if (
+					stripIp &&
+					/^(local_addr|remote_addr|ip)$/.test(key) &&
+					isLocalIp(s)
+				)
+					s = "[LOCAL_IP]";
+				if (rawHost && s.includes(rawHost))
+					s = s.split(rawHost).join("PC-REDACTED");
+				if (rawUser && s.includes(rawUser))
+					s = s.split(rawUser).join("[USER_REDACTED]");
 				return s;
 			}
 			if (Array.isArray(val))
@@ -1152,247 +1534,1410 @@
 		return walk(report, "");
 	}
 
-	/* Level & count helpers */
-	function normalizeLevel(st) {
-		if (st === "alert" || st === "review" || st === "clean") return st;
-		return "clean";
+	/* Safe VirusTotal hash lookup link (hash only, NEVER uploads!) */
+	function vtLinkHtml(sha) {
+		if (!SHA256_RE.test(String(sha || ""))) return "";
+		const clean = String(sha).toLowerCase();
+		return (
+			'<div class="hash-line">' +
+			'<code class="hash-code">' +
+			esc(clean) +
+			"</code>" +
+			'<a class="vt-link" href="https://www.virustotal.com/gui/file/' +
+			esc(clean) +
+			'" target="_blank" rel="noopener noreferrer">' +
+			"VirusTotal ↗</a></div>"
+		);
 	}
 
-	function getHostsOverrides(report) {
-		const p = report && report.modules && report.modules.persistence;
-		return p && Array.isArray(p.hosts_overrides) ? p.hosts_overrides : [];
+	/* Normalize both cleanroom.v3 and legacy cleanroom.v1 seamlessly */
+	function normalizeReport(raw) {
+		const schema = String((raw && raw.schema_version) || "cleanroom.v1");
+		const isV3 =
+			schema.indexOf("v3") !== -1 ||
+			Boolean(raw.collector_manifest || raw.access_audit);
+		const mods = (raw && raw.modules) || {};
+		if (isV3) {
+			return {
+				raw: raw,
+				schema: schema,
+				isV3: true,
+				sys: mods.system_info || {},
+				profiles: mods.profile_coverage || {},
+				adspower: mods.adspower_forensics || {},
+				browsers: mods.browser_supply_chain || {},
+				binaries: mods.binary_static_triage || {},
+				scripts: mods.script_static_iocs || {},
+				execution: mods.execution_artifacts || {},
+				defender: mods.defender_audit || {},
+				mbam: mods.mbam_logs || {},
+				persistence: mods.stealth_persistence || {},
+				evtx: mods.evtx_timeline || {},
+				network: mods.rmm_and_network || {},
+			};
+		}
+		// Legacy cleanroom.v1 compatibility adapter
+		const v1Drops =
+			(mods.suspicious_drops && mods.suspicious_drops.items) || [];
+		const v1Ext =
+			(mods.browser_extensions && mods.browser_extensions.items) || [];
+		const v1Pers = mods.persistence || {};
+		const v1Pwr = mods.power_timeline || {};
+		const v1Net = mods.network_snapshot || {};
+		return {
+			raw: raw,
+			schema: schema,
+			isV3: false,
+			sys: mods.system_info || {},
+			profiles: { scanned_profiles: [], expected_sids: [], drop_hits: [] },
+			adspower: {
+				installed: false,
+				binaries: [],
+				extensions: [],
+				rpa_items: [],
+				sanitized_logs: [],
+				peer_anti_detects: [],
+				local_api_50325: { listening: false },
+			},
+			browsers: {
+				status: (mods.browser_extensions || {}).status || "clean",
+				total_count: v1Ext.length,
+				high_risk_count: (mods.browser_extensions || {}).high_risk_count || 0,
+				dev_mode_profiles: [],
+				hijacked_links: [],
+				items: v1Ext,
+			},
+			binaries: {
+				status: (mods.suspicious_drops || {}).status || "clean",
+				checked_count: v1Drops.length,
+				high_risk_cnt: (mods.suspicious_drops || {}).high_risk_cnt || 0,
+				items: v1Drops,
+			},
+			scripts: { checked_count: 0, high_risk_cnt: 0, items: [] },
+			execution: {
+				status: "clean",
+				prefetch_status: "N/A",
+				bam_status: "N/A",
+				prefetch: [],
+				bam: [],
+				app_switched: [],
+				run_mru: [],
+				recent_lnk: [],
+				zone_identifier: [],
+			},
+			defender: mods.defender_audit || {},
+			mbam: { installed: false, access: "N/A", count: 0, items: [] },
+			persistence: {
+				status: v1Pers.status || "clean",
+				suspicious_count: v1Pers.suspicious_count || 0,
+				run_keys: v1Pers.run_keys || [],
+				startup_items: v1Pers.startup_items || [],
+				non_ms_services: v1Pers.services || [],
+				scheduled_tasks: v1Pers.scheduled_tasks || [],
+				wmi_subs: [],
+				ps_profiles: [],
+				winlogon: {},
+				ifeo: [],
+				app_init: {},
+				hkcu_com_hijacks: [],
+				bits_jobs: [],
+				hosts_overrides: v1Pers.hosts_overrides || [],
+			},
+			evtx: {
+				status: v1Pwr.status || "clean",
+				security_status: "n/a",
+				total_events: (v1Pwr.events || []).length,
+				true_wakes: v1Pwr.off_hours_wakes || 0,
+				off_hours_wakes: v1Pwr.off_hours_wakes || 0,
+				events: (v1Pwr.events || []).map(function (e) {
+					return {
+						utc_timestamp: e.timestamp || e.utc_timestamp || "",
+						channel: "Power (v1)",
+						event_id: e.event_id || 1,
+						summary: e.summary || e.message || "",
+						is_off_hours: Boolean(e.off_hours),
+					};
+				}),
+			},
+			network: {
+				status: v1Net.status || "clean",
+				suspicious_count: v1Net.suspicious_count || 0,
+				rmm_tools: [],
+				anydesk_traces: [],
+				wininet_proxies: [],
+				firewall_rules: [],
+				dns_cache: [],
+				flagged_dns_cnt: 0,
+				ssh_auth_keys: [],
+				rdp_enabled: false,
+				smb_shares: [],
+				listening_ports: v1Net.listening || [],
+				outbound_conns: v1Net.outbound || [],
+			},
+		};
+	}
+
+	/* Opt-In 1-Shot Direct Drop */
+	function parseOptInDropParams() {
+		const rawHash = window.location.hash ? window.location.hash.slice(1) : "";
+		const rawSearch = window.location.search
+			? window.location.search.slice(1)
+			: "";
+		const hp = new URLSearchParams(rawHash);
+		const sp = new URLSearchParams(rawSearch);
+		const hasDrop = hp.has("drop") || sp.has("drop");
+		const hasToken = hp.has("t") || sp.has("t");
+		const params = hp.has("drop") ? hp : sp;
+		if (hasDrop || hasToken) {
+			try {
+				if (window.history && window.history.replaceState)
+					window.history.replaceState(null, "", window.location.pathname);
+			} catch (e) {}
+		}
+		if (!hasDrop || !hasToken) return;
+		const ep = String(params.get("drop") || "").trim();
+		const tok = String(params.get("t") || "").trim();
+		if (!DROP_TOKEN_RE.test(tok)) return;
+		let ok = DROP_PROD_RE.test(ep);
+		if (!ok) {
+			const m = ep.match(DROP_LOCAL_RE);
+			if (m && Number(m[1]) >= 1 && Number(m[1]) <= 65535) ok = true;
+		}
+		if (!ok) return;
+		dropEndpoint = ep;
+		dropToken = tok;
+		dropActive = true;
+		dropStatus = "active";
+		dropClosed = false;
+	}
+
+	function renderDropUi() {
+		const d = I18N[lang].drop;
+		const banner = document.getElementById("drop-banner");
+		const sendBtn = document.getElementById("btn-send-direct");
+		const sendLbl = document.getElementById("btn-send-direct-label");
+		const sampleNote = document.getElementById("drop-sample-note");
+		if (!banner) return;
+		if (!dropActive && dropStatus === "idle") {
+			banner.hidden = true;
+			if (sendBtn) sendBtn.hidden = true;
+			if (sampleNote) sampleNote.hidden = true;
+			return;
+		}
+		banner.hidden = false;
+		banner.setAttribute(
+			"data-state",
+			dropStatus === "sent"
+				? "sent"
+				: dropStatus === "error" || dropStatus === "too_large"
+					? "error"
+					: "active",
+		);
+		document.getElementById("drop-icon-active").hidden =
+			dropStatus === "sent" ||
+			dropStatus === "error" ||
+			dropStatus === "too_large";
+		document.getElementById("drop-icon-sent").hidden = dropStatus !== "sent";
+		document.getElementById("drop-icon-error").hidden = !(
+			dropStatus === "error" || dropStatus === "too_large"
+		);
+
+		const titleEl = document.getElementById("drop-banner-title");
+		const textEl = document.getElementById("drop-banner-text");
+		const metaEl = document.getElementById("drop-banner-meta");
+		if (dropStatus === "sent") {
+			titleEl.textContent = d.sentTitle;
+			textEl.textContent = d.sentText;
+			metaEl.hidden = !dropSentSha;
+			metaEl.textContent = dropSentSha
+				? formatBytes(dropSentBytes) +
+					" · SHA-256 " +
+					dropSentSha.slice(0, 16) +
+					"…"
+				: "";
+		} else if (dropStatus === "error") {
+			titleEl.textContent = d.errorTitle;
+			textEl.textContent = d.errorText;
+			metaEl.hidden = true;
+		} else if (dropStatus === "too_large") {
+			titleEl.textContent = d.errorTitle;
+			textEl.textContent = d.tooLarge;
+			metaEl.hidden = true;
+		} else {
+			titleEl.textContent = d.activeTitle;
+			textEl.textContent = d.activeText;
+			metaEl.hidden = true;
+		}
+
+		if (sendBtn && currentReport) {
+			sendBtn.hidden = !dropActive;
+			const isSample = currentSourceKind === "sample";
+			sendBtn.disabled = isSample || dropStatus === "sending" || dropClosed;
+			sendLbl.textContent =
+				dropStatus === "sending"
+					? d.btnSending
+					: dropStatus === "sent"
+						? d.btnSent
+						: d.btnSend;
+			sampleNote.hidden = !isSample || !dropActive;
+			sampleNote.textContent = isSample ? d.sampleBlocked : "";
+		}
+	}
+
+	async function sendReportDirectly() {
+		if (
+			!dropActive ||
+			!currentReport ||
+			currentSourceKind === "sample" ||
+			dropClosed
+		)
+			return;
+		const cleanObj = buildRedactedReport(currentReport);
+		const payload = JSON.stringify(cleanObj);
+		const bytes = new TextEncoder().encode(payload);
+		if (bytes.byteLength > DROP_MAX_BYTES) {
+			dropStatus = "too_large";
+			renderDropUi();
+			return;
+		}
+		dropStatus = "sending";
+		renderDropUi();
+		try {
+			const res = await fetch(dropEndpoint + "/submit", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"X-CleanRoom-Token": dropToken,
+				},
+				body: payload,
+			});
+			if (!res.ok) throw new Error("HTTP " + res.status);
+			const data = await res.json().catch(function () {
+				return {};
+			});
+			dropSentBytes = bytes.byteLength;
+			dropSentSha = String(data.sha256 || "");
+			dropStatus = "sent";
+			dropClosed = true;
+			renderDropUi();
+			showToast(I18N[lang].drop.btnSent);
+		} catch (e) {
+			dropStatus = "error";
+			renderDropUi();
+		}
+	}
+
+	/* Category Metrics for 8 Clean Cards */
+	function getCategoryMetrics(nr, key) {
+		const isAr = lang === "ar";
+		if (key === "defender_mbam") {
+			const th =
+				(nr.defender.threats || []).length ||
+				Number(nr.defender.threat_count || 0);
+			const ex = Number(nr.defender.exclusion_count || 0);
+			const mb = (nr.mbam.items || []).filter(function (i) {
+				return i.threats_cnt > 0 || i.category !== "ScanResults";
+			}).length;
+			const lvl =
+				th > 0 || mb > 0
+					? "alert"
+					: ex > 0 || nr.mbam.access === "NEEDS_ADMIN"
+						? "review"
+						: "clean";
+			const cnt = th + mb + ex;
+			const sum =
+				th > 0 || mb > 0
+					? isAr
+						? th + " تهديد Defender · " + mb + " MBAM"
+						: th + " Defender threat(s) · " + mb + " MBAM"
+					: ex > 0
+						? isAr
+							? ex + " استثناءات فـ Defender"
+							: ex + " Defender exclusion(s)"
+						: nr.mbam.access === "NEEDS_ADMIN"
+							? isAr
+								? "MBAM خاصو Admin"
+								: "MBAM needs Admin"
+							: isAr
+								? "سليم"
+								: "No threats or exclusions";
+			return { level: lvl, pill: formatPill(lvl, cnt), summary: sum };
+		}
+		if (key === "profiles_adspower") {
+			const sp = (nr.profiles.scanned_profiles || []).length;
+			const exp = (nr.profiles.expected_sids || []).length;
+			const api = Boolean(
+				nr.adspower.local_api_50325 && nr.adspower.local_api_50325.listening,
+			);
+			const extCnt = (nr.adspower.extensions || []).length;
+			const unsc = (nr.profiles.unscanned_sids || []).length;
+			const lvl = unsc > 0 || api || extCnt > 0 ? "review" : "clean";
+			const cnt = unsc + (api ? 1 : 0);
+			const sum = nr.isV3
+				? isAr
+					? sp +
+						"/" +
+						(exp || sp) +
+						" حساب · AdsPower: " +
+						(nr.adspower.installed ? "موجود" : "لا")
+					: sp +
+						"/" +
+						(exp || sp) +
+						" profiles · AdsPower: " +
+						(nr.adspower.installed
+							? api
+								? "API :50325 open"
+								: "installed"
+							: "not found")
+				: isAr
+					? "متاح فـ cleanroom.v3"
+					: "Full profile scan in v3";
+			return { level: lvl, pill: formatPill(lvl, cnt), summary: sum };
+		}
+		if (key === "binaries_scripts") {
+			const bHigh = Number(nr.binaries.high_risk_cnt || 0);
+			const sHigh = Number(nr.scripts.high_risk_cnt || 0);
+			const bTot = (nr.binaries.items || []).length;
+			const sTot = (nr.scripts.items || []).length;
+			const cnt = bHigh + sHigh;
+			const lvl =
+				cnt > 0
+					? "alert"
+					: (nr.binaries.unsigned_count || 0) > 0
+						? "review"
+						: "clean";
+			const sum = isAr
+				? bTot + " ثنائي · " + sTot + " سكريبت (" + cnt + " خطير)"
+				: bTot + " binaries · " + sTot + " scripts (" + cnt + " high-risk)";
+			return { level: lvl, pill: formatPill(lvl, cnt), summary: sum };
+		}
+		if (key === "browsers") {
+			const tot = Number(
+				nr.browsers.total_count || (nr.browsers.items || []).length,
+			);
+			const hi = Number(nr.browsers.high_risk_count || 0);
+			const lnk = (nr.browsers.hijacked_links || []).length;
+			const dev = (nr.browsers.dev_mode_profiles || []).length;
+			const lvl = hi > 0 || lnk > 0 ? "alert" : dev > 0 ? "review" : "clean";
+			const cnt = hi + lnk;
+			const sum = isAr
+				? tot + " إضافة · " + lnk + " اختصار معدّل"
+				: tot + " extensions · " + lnk + " hijacked .lnk";
+			return { level: lvl, pill: formatPill(lvl, cnt), summary: sum };
+		}
+		if (key === "execution") {
+			const pf = (nr.execution.prefetch || []).length;
+			const bam = (nr.execution.bam || []).length;
+			const lnk = (nr.execution.recent_lnk || []).length;
+			const needsAdmin =
+				nr.execution.prefetch_status === "NEEDS_ADMIN" ||
+				nr.execution.bam_status === "NEEDS_ADMIN";
+			const lvl = needsAdmin ? "review" : "clean";
+			const sum = nr.isV3
+				? isAr
+					? "Prefetch: " + pf + " · BAM: " + bam + " · LNK: " + lnk
+					: "PF: " + pf + " · BAM: " + bam + " · LNK: " + lnk
+				: isAr
+					? "متاح فـ cleanroom.v3"
+					: "BAM/Prefetch available in v3";
+			return {
+				level: lvl,
+				pill: needsAdmin
+					? isAr
+						? "خاصو Admin"
+						: "Needs Admin"
+					: formatPill(lvl, 0),
+				summary: sum,
+			};
+		}
+		if (key === "persistence") {
+			const susp = Number(nr.persistence.suspicious_count || 0);
+			const hosts = (nr.persistence.hosts_overrides || []).length;
+			const wmi = (nr.persistence.wmi_subs || []).length;
+			const lvl = susp > 0 || hosts > 0 ? "alert" : "clean";
+			const cnt = susp + hosts;
+			const sum = isAr
+				? susp + " مشبوه · WMI: " + wmi + " · Hosts: " + hosts
+				: susp + " flagged · WMI: " + wmi + " · Hosts: " + hosts;
+			return { level: lvl, pill: formatPill(lvl, cnt), summary: sum };
+		}
+		if (key === "evtx") {
+			const tot = Number(nr.evtx.total_events || (nr.evtx.events || []).length);
+			const wakes = Number(nr.evtx.true_wakes || 0);
+			const off = Number(nr.evtx.off_hours_wakes || 0);
+			const ps4104 = (nr.evtx.events || []).filter(function (e) {
+				return Number(e.event_id) === 4104;
+			}).length;
+			const lvl =
+				ps4104 > 0 || off >= 3 || nr.evtx.security_status === "needs_admin"
+					? "review"
+					: "clean";
+			const sum = isAr
+				? tot + " حدث · استيقاظ حقيقي: " + wakes + " (ليلي: " + off + ")"
+				: tot + " events · True wakes: " + wakes + " (off-hrs: " + off + ")";
+			return {
+				level: lvl,
+				pill:
+					nr.evtx.security_status === "needs_admin"
+						? isAr
+							? "Security خاصو Admin"
+							: "Needs Admin"
+						: formatPill(lvl, ps4104),
+				summary: sum,
+			};
+		}
+		// network
+		const rmm = (nr.network.rmm_tools || []).length;
+		const dnsF = Number(nr.network.flagged_dns_cnt || 0);
+		const prx = (nr.network.wininet_proxies || []).length;
+		const ssh = (nr.network.ssh_auth_keys || []).length;
+		const cnt = rmm + dnsF + prx + ssh + (nr.network.rdp_enabled ? 1 : 0);
+		const lvl = cnt > 0 ? "review" : "clean";
+		const sum = isAr
+			? "RMM: " + rmm + " · DNS: " + dnsF + " · SSH: " + ssh
+			: "RMM: " + rmm + " · DNS flags: " + dnsF + " · SSH: " + ssh;
+		return { level: lvl, pill: formatPill(lvl, cnt), summary: sum };
 	}
 
 	function formatPill(level, count) {
 		const p = I18N[lang].pills;
 		if (level === "clean") return p.ok;
-		if (level === "alert") {
-			if (count === 1) return p.critOne;
-			if (count > 1) return p.critMany.replace("{n}", String(count));
-			return I18N[lang].verdicts.alert;
-		}
-		if (count === 1) return p.warnOne;
-		if (count > 1) return p.warnMany.replace("{n}", String(count));
-		return I18N[lang].verdicts.review;
+		if (level === "alert")
+			return count === 1
+				? p.critOne
+				: count > 1
+					? p.critMany.replace("{n}", String(count))
+					: I18N[lang].verdicts.alert;
+		return count === 1
+			? p.warnOne
+			: count > 1
+				? p.warnMany.replace("{n}", String(count))
+				: I18N[lang].verdicts.review;
 	}
 
-	function getCategoryMetrics(report, key) {
-		const mods = (report && report.modules) || {};
-		const m = mods[key] || {};
-		const rawLevel = normalizeLevel(m.status);
-		const isAr = lang === "ar";
-
-		if (key === "defender_audit") {
-			const threats = Number(
-				m.threat_count || (m.threats && m.threats.length) || 0,
-			);
-			const excl = Number(m.exclusion_count || 0);
-			const pillCount = threats > 0 ? threats : excl;
-			const level = threats > 0 ? "alert" : excl > 0 ? "review" : rawLevel;
-			const summary =
-				threats === 0 && excl === 0
-					? isAr
-						? "لا توجد تهديدات أو استثناءات"
-						: "No threats or exclusions found"
-					: isAr
-						? threats + " تهديد · " + excl + " استثناءات"
-						: threats +
-							(threats === 1 ? " threat" : " threats") +
-							" · " +
-							excl +
-							(excl === 1 ? " exclusion" : " exclusions");
-			return {
-				level: level,
-				pill: formatPill(level, pillCount),
-				summary: summary,
-			};
+	/* Render Access & Coverage Strip */
+	function renderCoverageStrip(nr) {
+		const strip = document.getElementById("coverage-strip");
+		const titleEl = document.getElementById("coverage-title");
+		const profEl = document.getElementById("coverage-profiles");
+		const pillsEl = document.getElementById("coverage-pills");
+		if (!strip) return;
+		if (!nr.isV3) {
+			strip.hidden = false;
+			titleEl.textContent =
+				lang === "ar"
+					? "وضع التوافق cleanroom.v1"
+					: "Legacy compatibility · cleanroom.v1";
+			profEl.textContent =
+				lang === "ar"
+					? "عاود الفحص بـ Scanner v3 باش تشوف 12 وحدة كاملة."
+					: "Re-scan with Scanner v3 to unlock all 12 deep evidence modules.";
+			pillsEl.innerHTML =
+				'<span class="cov-pill" data-tone="warn">v1 compat</span>';
+			return;
 		}
-
-		if (key === "suspicious_drops") {
-			const high = Number(m.high_risk_cnt || 0);
-			const flagged = Number(
-				m.flagged_count || (m.items && m.items.length) || 0,
-			);
-			const pillCount = high > 0 ? high : flagged;
-			const level = high > 0 ? "alert" : flagged > 0 ? "review" : rawLevel;
-			const summary =
-				flagged === 0
-					? isAr
-						? "لا توجد ملفات مشبوهة"
-						: "No flagged files in user folders"
-					: isAr
-						? high + " عالي الخطورة · " + flagged + " ملف مرصود"
-						: high + " high risk · " + flagged + " flagged";
-			return {
-				level: level,
-				pill: formatPill(level, pillCount),
-				summary: summary,
-			};
-		}
-
-		if (key === "persistence") {
-			const flags = Number(m.suspicious_count || 0);
-			const level = rawLevel;
-			const summary =
-				flags === 0
-					? isAr
-						? "لا توجد عناصر تشغيل مشبوهة"
-						: "No suspicious startup entries"
-					: isAr
-						? flags + " عناصر تشغيل مشبوهة"
-						: flags +
-							(flags === 1
-								? " flagged startup entry"
-								: " flagged startup entries");
-			return { level: level, pill: formatPill(level, flags), summary: summary };
-		}
-
-		if (key === "browser_extensions") {
-			const high = Number(m.high_risk_count || 0);
-			const total = Number(m.total_count || (m.items && m.items.length) || 0);
-			const level = high > 0 ? "alert" : rawLevel;
-			const summary =
-				high === 0
-					? isAr
-						? total + " إضافات مفحوصة بدون صلاحيات خطيرة"
-						: total + " checked · no high-risk permissions"
-					: isAr
-						? high + " إضافة بصلاحيات عالية من أصل " + total
-						: high + " high-risk of " + total + " checked";
-			return { level: level, pill: formatPill(level, high), summary: summary };
-		}
-
-		if (key === "network_snapshot") {
-			const netFlags = Number(m.suspicious_count || 0);
-			const hosts = getHostsOverrides(report);
-			const totalFlags = netFlags + hosts.length;
-			const outCount = Number(
-				m.outbound_count || (m.outbound && m.outbound.length) || 0,
-			);
-			const level = totalFlags > 0 ? "alert" : rawLevel;
-			const summary =
-				totalFlags === 0
-					? isAr
-						? outCount + " اتصالات نشطة · hosts سليم"
-						: outCount + " outbound · default hosts file"
-					: isAr
-						? netFlags + " اتصال مشبوه · " + hosts.length + " تعديل hosts"
-						: netFlags +
-							" flagged socket" +
-							(netFlags === 1 ? "" : "s") +
-							" · " +
-							hosts.length +
-							" hosts edit" +
-							(hosts.length === 1 ? "" : "s");
-			return {
-				level: level,
-				pill: formatPill(level, totalFlags),
-				summary: summary,
-			};
-		}
-
-		/* power_timeline */
-		const wakes = Number(m.off_hours_wakes || 0);
-		const days = Number(m.window_days || 30);
-		const level = wakes > 0 ? "review" : rawLevel;
-		const summary =
-			wakes === 0
-				? isAr
-					? "لا توجد أحداث استيقاظ ليلية غير متوقعة"
-					: "No unexpected night wakes"
-				: isAr
-					? wakes + " استيقاظ ليلي خلال " + days + " يوماً"
-					: wakes + " night wakes in last " + days + " days";
-		return { level: level, pill: formatPill(level, wakes), summary: summary };
-	}
-
-	/* Theme & Language */
-	function applyTheme() {
-		document.documentElement.setAttribute("data-theme", theme);
-		document.getElementById("icon-moon").hidden = theme === "dark";
-		document.getElementById("icon-sun").hidden = theme !== "dark";
-	}
-
-	function applyI18n() {
-		const t = I18N[lang];
-		document.documentElement.lang = lang;
-		document.documentElement.dir = t.dir;
-		document.title = t.pageTitle;
-		document.getElementById("btn-lang-label").textContent = t.langBtn;
-
-		document.querySelectorAll("[data-i18n]").forEach(function (el) {
-			const k = el.getAttribute("data-i18n");
-			if (typeof t[k] === "string") el.textContent = t[k];
+		const audit = Array.isArray(nr.raw.access_audit) ? nr.raw.access_audit : [];
+		const mods =
+			(nr.raw.collector_manifest && nr.raw.collector_manifest.modules) || {};
+		const modKeys = Object.keys(mods);
+		const totalMods = modKeys.length || 12;
+		const grantedMods = modKeys.filter(function (k) {
+			return mods[k].status === "GRANTED";
+		}).length;
+		const counts = {
+			GRANTED: 0,
+			NEEDS_ADMIN: 0,
+			FILE_LOCKED: 0,
+			SKIPPED_BY_USER: 0,
+			MANUAL_CLOUD_REQUIRED: 0,
+			PARTIAL: 0,
+		};
+		audit.forEach(function (a) {
+			if (counts[a.status] != null) counts[a.status]++;
 		});
 
-		if (currentReport) {
-			renderReport();
+		const sp = (nr.profiles.scanned_profiles || []).length;
+		const exp = (nr.profiles.expected_sids || []).length || sp;
+		titleEl.textContent =
+			lang === "ar"
+				? grantedMods + "/" + totalMods + " وحدات فحص عميق مكتملة"
+				: grantedMods + "/" + totalMods + " Deep Modules Complete";
+		profEl.textContent =
+			lang === "ar"
+				? sp + "/" + exp + " حسابات Windows تم فحصها"
+				: sp + "/" + exp + " Windows Profiles Scanned";
+
+		const pills = [];
+		if (counts.GRANTED > 0)
+			pills.push(
+				'<span class="cov-pill" data-tone="ok">' +
+					esc((lang === "ar" ? "مسموح: " : "Granted: ") + counts.GRANTED) +
+					"</span>",
+			);
+		if (counts.NEEDS_ADMIN > 0)
+			pills.push(
+				'<span class="cov-pill" data-tone="alert">' +
+					esc(
+						(lang === "ar" ? "خاصو Admin: " : "Needs Admin: ") +
+							counts.NEEDS_ADMIN,
+					) +
+					"</span>",
+			);
+		if (counts.FILE_LOCKED > 0)
+			pills.push(
+				'<span class="cov-pill" data-tone="warn">' +
+					esc(
+						(lang === "ar" ? "ملف مقفول: " : "Locked: ") + counts.FILE_LOCKED,
+					) +
+					"</span>",
+			);
+		if (counts.PARTIAL > 0)
+			pills.push(
+				'<span class="cov-pill" data-tone="warn">' +
+					esc((lang === "ar" ? "جزئي: " : "Partial: ") + counts.PARTIAL) +
+					"</span>",
+			);
+		if (counts.MANUAL_CLOUD_REQUIRED > 0)
+			pills.push(
+				'<span class="cov-pill" data-tone="warn">' +
+					esc(
+						(lang === "ar" ? "فحص Cloud: " : "Cloud Check: ") +
+							counts.MANUAL_CLOUD_REQUIRED,
+					) +
+					"</span>",
+			);
+		pillsEl.innerHTML = pills.join("");
+		strip.hidden = false;
+	}
+
+	/* Render Action Needed From You Card (EN + native Darija Arabic script) */
+	function renderActionCard(nr) {
+		const card = document.getElementById("action-card");
+		const list = document.getElementById("action-card-list");
+		const cnt = document.getElementById("action-card-count");
+		if (!card || !list) return;
+		const prompts = Array.isArray(nr.raw.user_action_prompts)
+			? nr.raw.user_action_prompts
+			: [];
+		if (prompts.length === 0) {
+			card.hidden = true;
+			return;
 		}
-		renderDropUi();
-		renderChecklist();
+		cnt.textContent = String(prompts.length);
+		cnt.setAttribute(
+			"data-level",
+			prompts.some(function (p) {
+				return p.severity === "high";
+			})
+				? "review"
+				: "clean",
+		);
+		list.innerHTML = prompts
+			.map(function (p) {
+				const dar = DARIJA_PROMPTS[p.id];
+				const title =
+					lang === "ar"
+						? (dar && dar.title) || p.title_ar || p.title_en
+						: p.title_en || p.title_ar;
+				const steps =
+					lang === "ar"
+						? (dar && dar.steps) || p.steps_ar || p.steps_en || []
+						: p.steps_en || p.steps_ar || [];
+				const sev =
+					p.severity === "high"
+						? "high"
+						: p.severity === "medium"
+							? "medium"
+							: "info";
+				const sevLabel =
+					lang === "ar"
+						? sev === "high"
+							? "أولوية"
+							: sev === "medium"
+								? "مراجعة"
+								: "معلومة"
+						: sev === "high"
+							? "Priority"
+							: sev === "medium"
+								? "Review"
+								: "Info";
+				return (
+					'<div class="prompt-item" data-severity="' +
+					esc(sev) +
+					'">' +
+					'<div class="prompt-head">' +
+					'<h3 class="prompt-title">' +
+					esc(title) +
+					"</h3>" +
+					'<span class="status-pill" data-level="' +
+					(sev === "high" ? "review" : "clean") +
+					'">' +
+					esc(sevLabel) +
+					"</span>" +
+					"</div>" +
+					'<ul class="prompt-steps">' +
+					steps
+						.map(function (st) {
+							return "<li>" + esc(st) + "</li>";
+						})
+						.join("") +
+					"</ul>" +
+					"</div>"
+				);
+			})
+			.join("");
+		card.hidden = false;
 	}
 
-	/* Render Report View */
-	function renderReport() {
-		const t = I18N[lang];
-		const r = currentReport;
-		if (!r) return;
-
-		document.getElementById("view-landing").hidden = true;
-		document.getElementById("view-report").hidden = false;
-
-		const score = Math.max(0, Math.min(100, Number(r.risk_score || 0)));
-		const rawVerdict = String(
-			r.verdict || (score >= 55 ? "ALERT" : score >= 20 ? "REVIEW" : "CLEAN"),
-		).toLowerCase();
-		const level =
-			rawVerdict === "alert"
-				? "alert"
-				: rawVerdict === "review"
-					? "review"
-					: "clean";
-
-		const banner = document.getElementById("verdict-banner");
-		banner.setAttribute("data-level", level);
-
-		const badge = document.getElementById("verdict-badge");
-		badge.setAttribute("data-level", level);
-		badge.textContent = t.verdicts[level];
-
-		document.getElementById("verdict-score").textContent = score + " / 100";
-		document.getElementById("source-tag").textContent =
-			currentSourceKind === "sample"
-				? t.sampleTag
-				: currentFileName
-					? t.localTag + " · " + currentFileName.slice(0, 28)
-					: t.localTag;
-		document.getElementById("verdict-headline").textContent =
-			t.headlines[level];
-
-		const sys = (r.modules && r.modules.system_info) || {};
-		const ts = r.generated_at
-			? String(r.generated_at).slice(0, 16).replace("T", " ") + " UTC"
-			: "—";
-		const host = sys.hostname || "REDACTED";
-		const osLabel = sys.os_build
-			? "Windows Build " + sys.os_build
-			: sys.os_name || "Windows";
-		document.getElementById("verdict-meta").textContent =
-			host + " · " + osLabel + " · " + ts;
-
-		renderStatusGrid();
-		renderDetailPanel();
-		renderDropUi();
+	/* Detail Drawer builders (ALL escaped via esc()!) */
+	function sectionHtml(title, count, bodyHtml) {
+		return (
+			'<div class="detail-section">' +
+			'<div class="detail-section-head"><span>' +
+			esc(title) +
+			"</span>" +
+			'<span class="ltr-code">' +
+			esc(String(count)) +
+			"</span></div>" +
+			bodyHtml +
+			"</div>"
+		);
+	}
+	function emptyHtml(msg) {
+		return (
+			'<p class="empty-msg">' +
+			esc(msg || (lang === "ar" ? "لا توجد عناصر" : "No items recorded.")) +
+			"</p>"
+		);
+	}
+	function rowHtml(title, pillLvl, pillTxt, sub, chips, extraHtml) {
+		return (
+			'<div class="finding-row">' +
+			'<div class="finding-row-top">' +
+			'<strong class="finding-title" dir="auto">' +
+			esc(title) +
+			"</strong>" +
+			(pillTxt
+				? '<span class="status-pill" data-level="' +
+					esc(normalizeLevel(pillLvl)) +
+					'">' +
+					esc(pillTxt) +
+					"</span>"
+				: "") +
+			"</div>" +
+			(sub
+				? '<div class="finding-path ltr-code" dir="ltr">' + esc(sub) + "</div>"
+				: "") +
+			(chips && chips.length
+				? '<div class="receipt-chips">' + chips.join("") + "</div>"
+				: "") +
+			(extraHtml || "") +
+			"</div>"
+		);
+	}
+	function chip(txt, cls) {
+		return (
+			'<span class="receipt-chip' +
+			(cls ? " " + cls : "") +
+			'">' +
+			esc(txt) +
+			"</span>"
+		);
 	}
 
-	function renderStatusGrid() {
+	function renderDetailDrawer(nr) {
+		const backdrop = document.getElementById("detail-backdrop");
+		if (!selectedCategory || !nr) {
+			backdrop.hidden = true;
+			return;
+		}
 		const t = I18N[lang];
+		const meta = t.categories[selectedCategory];
+		const metrics = getCategoryMetrics(nr, selectedCategory);
+		document.getElementById("detail-icon").innerHTML = ICONS[selectedCategory];
+		document.getElementById("detail-title").textContent = meta.title;
+		document.getElementById("detail-subtitle").textContent = meta.sub;
+		const pillEl = document.getElementById("detail-pill");
+		pillEl.setAttribute("data-level", metrics.level);
+		pillEl.textContent = metrics.pill;
+
+		const parts = [];
+		if (selectedCategory === "defender_mbam") {
+			const th = nr.defender.threats || [];
+			const dt = nr.defender.detections || [];
+			const ex = nr.defender.exclusions || {};
+			const exAll = [].concat(
+				ex.paths || [],
+				ex.processes || [],
+				ex.extensions || [],
+				ex.ips || [],
+			);
+			parts.push(
+				sectionHtml(
+					"Defender Threats",
+					th.length,
+					th.length
+						? th
+								.map(function (x) {
+									return rowHtml(
+										x.name || x.threat_id,
+										"alert",
+										x.did_execute ? "Executed" : "Detected",
+										(x.resources || []).join(" · "),
+										[
+											chip("ID " + (x.threat_id || "")),
+											chip("Severity " + (x.severity_id || "")),
+										],
+									);
+								})
+								.join("")
+						: emptyHtml(),
+				),
+			);
+			parts.push(
+				sectionHtml(
+					"Defender Detections",
+					dt.length,
+					dt.length
+						? dt
+								.map(function (x) {
+									return rowHtml(
+										x.process || "Detection",
+										"review",
+										x.action_ok ? "Mitigated" : "Check",
+										(x.resources || []).join(" · "),
+										[chip(x.detected_at || "")],
+									);
+								})
+								.join("")
+						: emptyHtml(),
+				),
+			);
+			parts.push(
+				sectionHtml(
+					"Defender Exclusions",
+					exAll.length,
+					exAll.length
+						? exAll
+								.map(function (e) {
+									return rowHtml(e, "review", "Excluded", "", []);
+								})
+								.join("")
+						: emptyHtml(),
+				),
+			);
+			const mb = nr.mbam.items || [];
+			parts.push(
+				sectionHtml(
+					"Malwarebytes JSON Metadata (" + (nr.mbam.access || "N/A") + ")",
+					mb.length,
+					mb.length
+						? mb
+								.map(function (m) {
+									return rowHtml(
+										m.threat_name || m.file_name,
+										m.threats_cnt > 0 ? "alert" : "clean",
+										m.category,
+										m.object_path,
+										[chip(m.utc_time || ""), chip(m.action || "")],
+										vtLinkHtml(m.hash),
+									);
+								})
+								.join("")
+						: emptyHtml(
+								nr.mbam.access === "NEEDS_ADMIN"
+									? "MBAMService ACL denied. Re-run as Administrator."
+									: undefined,
+							),
+				),
+			);
+		} else if (selectedCategory === "profiles_adspower") {
+			const sp = nr.profiles.scanned_profiles || [];
+			parts.push(
+				sectionHtml(
+					"Windows Profiles Coverage",
+					sp.length,
+					sp.length
+						? sp
+								.map(function (p) {
+									return rowHtml(
+										p.profile_tag + (p.is_current ? " (current)" : ""),
+										p.dir_status === "ok" ? "clean" : "review",
+										p.dir_status,
+										"RID " +
+											(p.rid || "—") +
+											" · Roots OK: " +
+											(p.roots_ok || 0),
+										[chip(p.hku_mounted ? "HKU mounted" : "HKU unloaded")],
+									);
+								})
+								.join("")
+						: emptyHtml(),
+				),
+			);
+			const bins = nr.adspower.binaries || [];
+			parts.push(
+				sectionHtml(
+					"AdsPower Binaries",
+					bins.length,
+					bins.length
+						? bins
+								.map(function (b) {
+									return rowHtml(
+										b.name,
+										b.sig_status === "Valid" ? "clean" : "review",
+										b.sig_status,
+										b.path,
+										[
+											chip(b.signer || "unsigned"),
+											chip(b.file_version || ""),
+											chip(b.mtime_utc || ""),
+										],
+										vtLinkHtml(b.sha256),
+									);
+								})
+								.join("")
+						: emptyHtml("AdsPower not detected."),
+				),
+			);
+			const exts = nr.adspower.extensions || [];
+			parts.push(
+				sectionHtml(
+					"AdsPower Extensions & RPA",
+					exts.length + (nr.adspower.rpa_items || []).length,
+					exts
+						.map(function (e) {
+							return rowHtml(e.name, "review", e.source, e.manifest, [
+								chip(e.profile_tag || ""),
+								chip("v" + (e.version || "")),
+								chip(e.mtime_utc || ""),
+							]);
+						})
+						.join("") +
+						(nr.adspower.rpa_items || [])
+							.map(function (r) {
+								return rowHtml(r.name, "review", "RPA", "", [
+									chip(r.profile_tag || ""),
+									chip(formatBytes(r.size_bytes)),
+									chip(r.mtime_utc || ""),
+								]);
+							})
+							.join("") || emptyHtml(),
+				),
+			);
+			const api = nr.adspower.local_api_50325 || {};
+			const peers = nr.adspower.peer_anti_detects || [];
+			parts.push(
+				sectionHtml(
+					"Local API :50325 & Peer Anti-Detects",
+					peers.length + (api.listening ? 1 : 0),
+					(api.listening
+						? rowHtml(
+								"Port 50325 Listening",
+								"review",
+								api.process_name || "PID " + api.pid,
+								"127.0.0.1:50325",
+								[chip("PID " + (api.pid || 0))],
+							)
+						: "") +
+						peers
+							.map(function (p) {
+								return rowHtml(p.name, "review", "Installed", p.path, [
+									chip(p.profile_tag || ""),
+								]);
+							})
+							.join("") || emptyHtml(),
+				),
+			);
+			const logs = nr.adspower.sanitized_logs || [];
+			if (logs.length)
+				parts.push(
+					sectionHtml(
+						"AdsPower Sanitized Logs",
+						logs.length,
+						logs
+							.map(function (l) {
+								return rowHtml(l.log_file, "clean", l.profile_tag, l.line, []);
+							})
+							.join(""),
+					),
+				);
+		} else if (selectedCategory === "binaries_scripts") {
+			const bins = nr.binaries.items || [];
+			parts.push(
+				sectionHtml(
+					"Binary Static Triage (PE / Entropy / Authenticode / Zone.Id)",
+					bins.length,
+					bins.length
+						? bins
+								.map(function (b) {
+									const chips = [];
+									if (b.pe_machine)
+										chips.push(
+											chip("PE " + b.pe_machine + (b.is_dll ? " DLL" : " EXE")),
+										);
+									if (b.entropy != null)
+										chips.push(
+											chip("Entropy " + b.entropy, b.is_packed ? "flag" : ""),
+										);
+									if (b.pe_compile_utc)
+										chips.push(chip("Compile " + b.pe_compile_utc));
+									if (b.zone_id != null && b.zone_id >= 0)
+										chips.push(
+											chip(
+												"ZoneId " + b.zone_id,
+												b.zone_id === 3 ? "warn" : "",
+											),
+										);
+									if (b.mtime_utc) chips.push(chip(b.mtime_utc));
+									(b.flags || []).forEach(function (f) {
+										chips.push(chip(f, "flag"));
+									});
+									return rowHtml(
+										b.name,
+										b.risk_level || "clean",
+										b.sig_status || b.risk_level || "",
+										b.path + (b.host_url ? "\nHostUrl: " + b.host_url : ""),
+										chips,
+										vtLinkHtml(b.sha256),
+									);
+								})
+								.join("")
+						: emptyHtml(),
+				),
+			);
+			const scrs = nr.scripts.items || [];
+			parts.push(
+				sectionHtml(
+					"Static Script IOCs (Head 4KB + Tail 2KB, Redacted)",
+					scrs.length,
+					scrs.length
+						? scrs
+								.map(function (s) {
+									const chips = [
+										chip(
+											"Obfuscation " + (s.obfuscation_score || 0) + "/100",
+											(s.obfuscation_score || 0) >= 50 ? "flag" : "",
+										),
+										chip(formatBytes(s.size_bytes)),
+										chip(s.mtime_utc || ""),
+									];
+									(s.markers || []).forEach(function (m) {
+										chips.push(chip(m, "warn"));
+									});
+									const extra =
+										vtLinkHtml(s.sha256) +
+										((s.external_urls || []).length
+											? '<div class="preview-box">' +
+												esc("URLs: " + s.external_urls.join("\n")) +
+												"</div>"
+											: "") +
+										(s.head_preview
+											? '<div class="preview-box">' +
+												esc(s.head_preview) +
+												"</div>"
+											: "");
+									return rowHtml(
+										s.name,
+										s.risk_level || "clean",
+										s.risk_level || "",
+										s.path,
+										chips,
+										extra,
+									);
+								})
+								.join("")
+						: emptyHtml(),
+				),
+			);
+		} else if (selectedCategory === "browsers") {
+			const lnks = nr.browsers.hijacked_links || [];
+			parts.push(
+				sectionHtml(
+					"Hijacked Shortcuts (--load-extension)",
+					lnks.length,
+					lnks.length
+						? lnks
+								.map(function (l) {
+									return rowHtml(
+										l.lnk_path,
+										"alert",
+										"Hijack",
+										l.target_path + " " + l.arguments,
+										[chip(l.mtime_utc || "")],
+									);
+								})
+								.join("")
+						: emptyHtml(),
+				),
+			);
+			const exts = nr.browsers.items || [];
+			parts.push(
+				sectionHtml(
+					"Installed Extensions (" +
+						(nr.browsers.dev_mode_profiles || []).length +
+						" dev-mode profile)",
+					exts.length,
+					exts.length
+						? exts
+								.map(function (e) {
+									const chips = [
+										chip(e.profile_tag || ""),
+										chip(e.browser + " / " + (e.profile || "")),
+										chip("v" + (e.version || "")),
+									];
+									(e.flags || []).forEach(function (f) {
+										chips.push(chip(f, "flag"));
+									});
+									return rowHtml(
+										e.name || e.ext_id,
+										e.risk_level || "clean",
+										e.risk_level || "",
+										(e.path || "") + (e.update_url ? " · " + e.update_url : ""),
+										chips,
+									);
+								})
+								.join("")
+						: emptyHtml(),
+				),
+			);
+		} else if (selectedCategory === "execution") {
+			const pf = nr.execution.prefetch || [];
+			const bam = nr.execution.bam || [];
+			const mru = nr.execution.run_mru || [];
+			const lnk = nr.execution.recent_lnk || [];
+			const zi = nr.execution.zone_identifier || [];
+			parts.push(
+				sectionHtml(
+					"BAM Executed Programs (" + (nr.execution.bam_status || "N/A") + ")",
+					bam.length,
+					bam.length
+						? bam
+								.map(function (b) {
+									return rowHtml(b.path, "clean", b.profile_tag, "", [
+										chip(b.exec_utc || ""),
+									]);
+								})
+								.join("")
+						: emptyHtml(),
+				),
+			);
+			parts.push(
+				sectionHtml(
+					"Prefetch (" + (nr.execution.prefetch_status || "N/A") + ")",
+					pf.length,
+					pf.length
+						? pf
+								.map(function (p) {
+									return rowHtml(
+										p.name,
+										"clean",
+										formatBytes(p.size_bytes),
+										"",
+										[
+											chip("mtime " + (p.mtime_utc || "")),
+											chip("ctime " + (p.ctime_utc || "")),
+										],
+									);
+								})
+								.join("")
+						: emptyHtml(),
+				),
+			);
+			if (mru.length)
+				parts.push(
+					sectionHtml(
+						"RunMRU",
+						mru.length,
+						mru
+							.map(function (m) {
+								return rowHtml(
+									m.command,
+									"review",
+									m.profile_tag,
+									"Slot " + m.slot,
+									[],
+								);
+							})
+							.join(""),
+					),
+				);
+			parts.push(
+				sectionHtml(
+					"Recent .lnk & Zone.Identifier",
+					lnk.length + zi.length,
+					lnk
+						.map(function (l) {
+							return rowHtml(
+								l.lnk_name,
+								"clean",
+								l.profile_tag,
+								l.target_path + (l.arguments ? " " + l.arguments : ""),
+								[chip(l.mtime_utc || "")],
+							);
+						})
+						.join("") +
+						zi
+							.map(function (z) {
+								return rowHtml(
+									z.path,
+									z.zone_id === 3 ? "review" : "clean",
+									"Zone " + z.zone_id,
+									z.host_url || "",
+									[],
+								);
+							})
+							.join("") || emptyHtml(),
+				),
+			);
+		} else if (selectedCategory === "persistence") {
+			const p = nr.persistence;
+			const groups = [
+				[
+					"Scheduled Tasks (XML)",
+					(p.scheduled_tasks || []).map(function (t) {
+						return rowHtml(
+							t.task_name || t.name,
+							t.suspicious ? "alert" : "clean",
+							t.hidden ? "Hidden XML" : t.state || "",
+							(t.command || "") + " " + (t.arguments || ""),
+							[chip(t.author || ""), chip(t.task_path || "")],
+						);
+					}),
+				],
+				[
+					"WMI Subscriptions",
+					(p.wmi_subs || []).map(function (w) {
+						return rowHtml(
+							w.name,
+							w.suspicious ? "alert" : "clean",
+							w.class,
+							w.detail,
+							[],
+						);
+					}),
+				],
+				[
+					"Run Keys & Startup",
+					(p.run_keys || [])
+						.map(function (r) {
+							return rowHtml(
+								r.name,
+								r.suspicious ? "alert" : "clean",
+								r.hive,
+								r.command,
+								[],
+							);
+						})
+						.concat(
+							(p.startup_items || []).map(function (s) {
+								return rowHtml(
+									s.name,
+									s.suspicious ? "alert" : "clean",
+									"Startup",
+									s.path,
+									[chip(s.mtime_utc || "")],
+								);
+							}),
+						),
+				],
+				[
+					"PS Profiles / IFEO / COM / BITS",
+					(p.ps_profiles || [])
+						.map(function (f) {
+							return rowHtml(
+								f.path,
+								"alert",
+								f.profile_tag,
+								"",
+								[chip(f.mtime_utc || "")],
+								vtLinkHtml(f.sha256),
+							);
+						})
+						.concat(
+							(p.ifeo || []).map(function (i) {
+								return rowHtml(i.image, "alert", "IFEO", i.debugger || "", []);
+							}),
+						)
+						.concat(
+							(p.hkcu_com_hijacks || []).map(function (c) {
+								return rowHtml(c.clsid, "alert", c.server_type, c.target, []);
+							}),
+						)
+						.concat(
+							(p.bits_jobs || []).map(function (b) {
+								return rowHtml(
+									b.display_name,
+									"review",
+									b.job_state,
+									b.job_type,
+									[],
+								);
+							}),
+						),
+				],
+				[
+					"Hosts File Overrides",
+					(p.hosts_overrides || []).map(function (h) {
+						return rowHtml(h, "alert", "hosts", "", []);
+					}),
+				],
+			];
+			groups.forEach(function (g) {
+				parts.push(
+					sectionHtml(
+						g[0],
+						g[1].length,
+						g[1].length ? g[1].join("") : emptyHtml(),
+					),
+				);
+			});
+		} else if (selectedCategory === "evtx") {
+			const evs = nr.evtx.events || [];
+			parts.push(
+				sectionHtml(
+					"EVTX Incident Timeline (Security: " +
+						(nr.evtx.security_status || "N/A") +
+						")",
+					evs.length,
+					evs.length
+						? evs
+								.map(function (e) {
+									const chips = [
+										chip(e.utc_timestamp || ""),
+										chip("Event ID " + e.event_id),
+										chip(e.channel || ""),
+									];
+									if (e.record_id) chips.push(chip("Rec " + e.record_id));
+									if (e.wake_source)
+										chips.push(
+											chip(
+												"Wake: " + e.wake_source,
+												e.is_off_hours ? "warn" : "",
+											),
+										);
+									if (e.is_off_hours) chips.push(chip("Off-hours", "warn"));
+									return rowHtml(
+										e.summary || "Event " + e.event_id,
+										e.event_id === 1116 || e.event_id === 4104
+											? "alert"
+											: e.is_off_hours
+												? "review"
+												: "clean",
+										e.channel,
+										e.provider || "",
+										chips,
+									);
+								})
+								.join("")
+						: emptyHtml(),
+				),
+			);
+		} else if (selectedCategory === "network") {
+			const n = nr.network;
+			parts.push(
+				sectionHtml(
+					"RMM & Tunnel Tools",
+					(n.rmm_tools || []).length,
+					(n.rmm_tools || [])
+						.map(function (r) {
+							return rowHtml(r.tool, "review", r.source, r.detail, []);
+						})
+						.join("") +
+						(n.anydesk_traces || [])
+							.map(function (a) {
+								return rowHtml(a.file, "review", "Trace", a.line, []);
+							})
+							.join("") || emptyHtml(),
+				),
+			);
+			parts.push(
+				sectionHtml(
+					"Proxy, Firewall, DNS & SSH",
+					(n.wininet_proxies || []).length +
+						(n.firewall_rules || []).length +
+						(n.dns_cache || []).length +
+						(n.ssh_auth_keys || []).length,
+					(n.wininet_proxies || [])
+						.map(function (p) {
+							return rowHtml(
+								p.proxy_server || p.auto_config_url,
+								"review",
+								p.hive,
+								"ProxyEnable=" + p.proxy_enable,
+								[],
+							);
+						})
+						.join("") +
+						(n.firewall_rules || [])
+							.map(function (f) {
+								return rowHtml(f.name, "clean", f.direction, f.program, []);
+							})
+							.join("") +
+						(n.dns_cache || [])
+							.filter(function (d) {
+								return d.flagged;
+							})
+							.map(function (d) {
+								return rowHtml(d.entry, "alert", "Flagged DNS", "", []);
+							})
+							.join("") +
+						(n.ssh_auth_keys || [])
+							.map(function (s) {
+								return rowHtml(
+									"authorized_keys (" + s.key_count + " keys)",
+									"review",
+									s.profile_tag,
+									"",
+									[chip(s.mtime_utc || "")],
+								);
+							})
+							.join("") || emptyHtml(),
+				),
+			);
+			parts.push(
+				sectionHtml(
+					"Listening Ports & Outbound Connections",
+					(n.listening_ports || []).length + (n.outbound_conns || []).length,
+					(n.listening_ports || [])
+						.slice(0, 20)
+						.map(function (p) {
+							return rowHtml(
+								p.process || "PID " + p.pid,
+								"clean",
+								":" + (p.local_port || p.port || ""),
+								p.local_addr || "",
+								[],
+							);
+						})
+						.join("") +
+						(n.outbound_conns || [])
+							.slice(0, 20)
+							.map(function (c) {
+								return rowHtml(
+									c.process || "PID " + c.pid,
+									"clean",
+									":" + (c.remote_port || ""),
+									c.remote_addr || "",
+									[],
+								);
+							})
+							.join("") || emptyHtml(),
+				),
+			);
+		}
+
+		document.getElementById("detail-body").innerHTML = parts.join("");
+		backdrop.hidden = false;
+	}
+
+	function renderStatusGrid(nr) {
 		const grid = document.getElementById("status-grid");
+		const t = I18N[lang];
 		grid.innerHTML = "";
-
 		CARD_ORDER.forEach(function (key) {
 			const meta = t.categories[key];
-			const info = getCategoryMetrics(currentReport, key);
+			const info = getCategoryMetrics(nr, key);
 			const btn = document.createElement("button");
 			btn.type = "button";
 			btn.className =
@@ -1402,7 +2947,6 @@
 				"aria-pressed",
 				selectedCategory === key ? "true" : "false",
 			);
-			btn.setAttribute("data-category", key);
 			btn.innerHTML =
 				'<div class="cat-top">' +
 				'<span class="cat-icon" aria-hidden="true">' +
@@ -1414,753 +2958,265 @@
 				esc(info.pill) +
 				"</span>" +
 				"</div>" +
-				"<div>" +
-				'<h3 class="cat-title">' +
+				'<div><h3 class="cat-title">' +
 				esc(meta.title) +
 				"</h3>" +
 				'<p class="cat-summary">' +
 				esc(info.summary) +
-				"</p>" +
-				"</div>";
-
+				"</p></div>";
 			btn.addEventListener("click", function () {
-				selectedCategory = selectedCategory === key ? null : key;
-				renderStatusGrid();
-				renderDetailPanel();
-				if (selectedCategory) {
-					const panel = document.getElementById("detail-panel");
-					panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
-				}
+				selectedCategory = key;
+				renderStatusGrid(nr);
+				renderDetailDrawer(nr);
 			});
 			grid.appendChild(btn);
 		});
 	}
 
-	function buildFindingRow(opts) {
+	function renderReport() {
+		if (!currentReport) return;
 		const t = I18N[lang];
-		const level = normalizeLevel(opts.level);
-		let html =
-			'<div class="finding-row">' +
-			'<div class="finding-row-top">' +
-			'<div class="finding-title-group">' +
-			'<span class="sev-dot" data-level="' +
-			esc(level) +
-			'" aria-hidden="true"></span>' +
-			'<span class="finding-title" dir="auto">' +
-			esc(opts.title) +
-			"</span>" +
-			"</div>";
+		const nr = normalizeReport(currentReport);
+		document.getElementById("view-landing").hidden = true;
+		document.getElementById("view-report").hidden = false;
 
-		if (opts.badge) {
-			html +=
-				'<span class="status-pill" data-level="' +
-				esc(level) +
-				'">' +
-				esc(opts.badge) +
-				"</span>";
-		}
-		html += "</div>";
-
-		if (opts.desc) {
-			html += '<p class="finding-desc">' + esc(opts.desc) + "</p>";
-		}
-
-		(opts.tech || []).filter(Boolean).forEach(function (val) {
-			html +=
-				'<div class="tech-line">' +
-				"<code>" +
-				esc(val) +
-				"</code>" +
-				'<button type="button" class="mini-copy-btn" data-copy="' +
-				esc(val) +
-				'">' +
-				esc(t.copyBtn) +
-				"</button>" +
-				"</div>";
-		});
-
-		html += "</div>";
-		return html;
-	}
-
-	function buildSection(title, count, bodyHtml) {
-		return (
-			'<div><h3 class="finding-section-title"><span>' +
-			esc(title) +
-			"</span><span>" +
-			esc(count) +
-			'</span></h3><div class="finding-list">' +
-			bodyHtml +
-			"</div></div>"
+		const score = Math.max(
+			0,
+			Math.min(100, Number(currentReport.risk_score || 0)),
 		);
+		const level = normalizeLevel(
+			currentReport.verdict ||
+				(score >= 55 ? "ACTION_REQUIRED" : score >= 20 ? "REVIEW" : "CLEAN"),
+		);
+		document.getElementById("verdict-banner").setAttribute("data-level", level);
+		const badge = document.getElementById("verdict-badge");
+		badge.setAttribute("data-level", level);
+		badge.textContent = t.verdicts[level];
+		document.getElementById("verdict-score").textContent = score + " / 100";
+		document.getElementById("source-tag").textContent =
+			currentSourceKind === "sample"
+				? t.sampleTag
+				: currentFileName
+					? t.localTag + " · " + currentFileName.slice(0, 28)
+					: t.localTag;
+		document.getElementById("verdict-headline").textContent =
+			t.headlines[level];
+
+		const ts = currentReport.generated_at
+			? String(currentReport.generated_at).slice(0, 16).replace("T", " ") +
+				" UTC"
+			: "—";
+		const host = nr.sys.hostname || "REDACTED";
+		const osLbl = nr.sys.os_build
+			? "Windows Build " + nr.sys.os_build
+			: nr.sys.os_name || "Windows";
+		const elapsed = currentReport.collector_manifest
+			? " · " +
+				(currentReport.collector_manifest.total_elapsed_ms / 1000).toFixed(1) +
+				"s"
+			: "";
+		document.getElementById("verdict-meta").textContent =
+			host + " · " + osLbl + " · " + ts + elapsed;
+		document.getElementById("footer-schema").textContent = nr.isV3
+			? "cleanroom.v3"
+			: "cleanroom.v1 (compat)";
+
+		renderCoverageStrip(nr);
+		renderActionCard(nr);
+		renderStatusGrid(nr);
+		renderDetailDrawer(nr);
+		renderDropUi();
 	}
 
-	function renderDetailPanel() {
-		const panel = document.getElementById("detail-panel");
-		if (!selectedCategory || !currentReport || !currentReport.modules) {
-			panel.hidden = true;
-			return;
-		}
-
-		const key = selectedCategory;
+	/* Theme & I18n */
+	function applyTheme() {
+		document.documentElement.setAttribute("data-theme", theme);
+		document.getElementById("icon-moon").hidden = theme === "dark";
+		document.getElementById("icon-sun").hidden = theme !== "dark";
+	}
+	function applyI18n() {
 		const t = I18N[lang];
-		const isAr = lang === "ar";
-		const catMeta = t.categories[key];
-		const info = getCategoryMetrics(currentReport, key);
-		const m = currentReport.modules[key] || {};
-
-		document.getElementById("detail-icon").innerHTML = ICONS[key];
-		document.getElementById("detail-title").textContent = catMeta.title;
-		document.getElementById("detail-subtitle").textContent = catMeta.subtitle;
-		const pill = document.getElementById("detail-pill");
-		pill.textContent = info.pill;
-		pill.setAttribute("data-level", info.level);
-
-		let html = "";
-
-		if (key === "defender_audit") {
-			const threats = Array.isArray(m.threats) ? m.threats : [];
-			const ex = m.exclusions || {};
-			const exAll = []
-				.concat(
-					(ex.paths || []).map(function (v) {
-						return { k: isAr ? "مسار" : "Path", v: v };
-					}),
-				)
-				.concat(
-					(ex.processes || []).map(function (v) {
-						return { k: isAr ? "عملية" : "Process", v: v };
-					}),
-				)
-				.concat(
-					(ex.extensions || []).map(function (v) {
-						return { k: isAr ? "امتداد" : "Extension", v: v };
-					}),
-				)
-				.concat(
-					(ex.ips || []).map(function (v) {
-						return { k: "IP", v: v };
-					}),
-				);
-
-			const tRows =
-				threats.length === 0
-					? '<div class="empty-state">' +
-						esc(isAr ? "لم يتم تسجيل تهديدات." : "No threats recorded.") +
-						"</div>"
-					: threats
-							.map(function (th) {
-								const lvl = th.is_active || th.did_execute ? "alert" : "review";
-								const desc = isAr
-									? "نشط: " +
-										(th.is_active ? "نعم" : "لا") +
-										" · تم تشغيله: " +
-										(th.did_execute ? "نعم" : "لا")
-									: "Active: " +
-										(th.is_active ? "Yes" : "No") +
-										" · Executed: " +
-										(th.did_execute ? "Yes" : "No");
-								return buildFindingRow({
-									level: lvl,
-									title: th.name || th.threat_id || "Threat",
-									badge: "Sev " + (th.severity_id || "?"),
-									desc: desc,
-									tech: (th.resources || []).slice(0, 3),
-								});
-							})
-							.join("");
-			html += buildSection(
-				isAr ? "التهديدات المرصودة" : "Detected threats",
-				threats.length,
-				tRows,
-			);
-
-			const eRows =
-				exAll.length === 0
-					? '<div class="empty-state">' +
-						esc(
-							isAr
-								? "لا توجد استثناءات مضافة في Defender."
-								: "No Defender exclusions found.",
-						) +
-						"</div>"
-					: exAll
-							.map(function (it) {
-								return buildFindingRow({
-									level: "alert",
-									title: it.k,
-									badge: isAr ? "استثناء" : "Excluded",
-									desc: isAr
-										? "مستثنى من الفحص الفوري لمضاد الفيروسات."
-										: "Skipped by real-time antivirus scanning.",
-									tech: [it.v],
-								});
-							})
-							.join("");
-			html += buildSection(
-				isAr ? "استثناءات مضاد الفيروسات" : "Antivirus exclusions",
-				exAll.length,
-				eRows,
-			);
-		} else if (key === "suspicious_drops") {
-			const items = Array.isArray(m.items) ? m.items : [];
-			const rows =
-				items.length === 0
-					? '<div class="empty-state">' +
-						esc(
-							isAr ? "لم يتم رصد ملفات مشبوهة." : "No suspicious files found.",
-						) +
-						"</div>"
-					: items
-							.map(function (d) {
-								const lvl =
-									d.risk === "high"
-										? "alert"
-										: d.risk === "medium"
-											? "review"
-											: "clean";
-								const desc =
-									(d.location || "") +
-									" · " +
-									(d.size_kb || 0) +
-									" KB · " +
-									(d.modified_at || "");
-								const tech = [d.path];
-								if (d.sha256) tech.push("SHA-256: " + d.sha256);
-								return buildFindingRow({
-									level: lvl,
-									title: d.name || "Unknown file",
-									badge: d.sig_status || String(d.risk || "").toUpperCase(),
-									desc: desc,
-									tech: tech,
-								});
-							})
-							.join("");
-			html += buildSection(
-				(isAr ? "ملفات مرصودة (من أصل " : "Flagged files (of ") +
-					(m.files_checked || 0) +
-					(isAr ? ")" : " checked)"),
-				items.length,
-				rows,
-			);
-		} else if (key === "persistence") {
-			const runs = Array.isArray(m.run_keys) ? m.run_keys : [];
-			const startups = Array.isArray(m.startup_items) ? m.startup_items : [];
-			const tasks = Array.isArray(m.scheduled_tasks) ? m.scheduled_tasks : [];
-			const svcs = Array.isArray(m.auto_services) ? m.auto_services : [];
-
-			const rRows = runs
-				.map(function (r) {
-					return buildFindingRow({
-						level: r.suspicious ? "alert" : "clean",
-						title: r.name,
-						badge: r.suspicious
-							? isAr
-								? "مشبوه"
-								: "Flagged"
-							: isAr
-								? "عادي"
-								: "Run key",
-						desc: r.hive || "",
-						tech: [r.command],
-					});
-				})
-				.concat(
-					startups.map(function (s) {
-						return buildFindingRow({
-							level: "review",
-							title: s.name,
-							badge: isAr ? "بدء التشغيل" : "Startup",
-							desc: s.modified_at || "",
-							tech: [s.path],
-						});
-					}),
-				)
-				.join("");
-			html += buildSection(
-				isAr ? "مفاتيح Run ومجلد بدء التشغيل" : "Run keys & startup folder",
-				runs.length + startups.length,
-				rRows ||
-					'<div class="empty-state">' +
-						esc(isAr ? "لا توجد عناصر." : "No startup entries.") +
-						"</div>",
-			);
-
-			const tRows = tasks
-				.map(function (tk) {
-					return buildFindingRow({
-						level: tk.suspicious ? "alert" : "clean",
-						title: tk.name,
-						badge: tk.suspicious
-							? isAr
-								? "مهمة مشبوهة"
-								: "Flagged task"
-							: isAr
-								? "مهمة"
-								: "Task",
-						desc: (tk.path || "") + " (" + (tk.state || "") + ")",
-						tech: [tk.action],
-					});
-				})
-				.concat(
-					svcs.map(function (sv) {
-						return buildFindingRow({
-							level: sv.suspicious ? "alert" : "clean",
-							title: sv.display || sv.name,
-							badge: sv.suspicious
-								? isAr
-									? "خدمة مشبوهة"
-									: "Flagged svc"
-								: isAr
-									? "خدمة"
-									: "Service",
-							desc: sv.state || "",
-							tech: [sv.path],
-						});
-					}),
-				)
-				.join("");
-			html += buildSection(
-				isAr ? "المهام المجدولة والخدمات" : "Scheduled tasks & services",
-				tasks.length + svcs.length,
-				tRows ||
-					'<div class="empty-state">' +
-						esc(
-							isAr
-								? "لا توجد مهام أو خدمات مضافة."
-								: "No third-party tasks or services.",
-						) +
-						"</div>",
-			);
-		} else if (key === "browser_extensions") {
-			const exts = Array.isArray(m.items) ? m.items : [];
-			const rows =
-				exts.length === 0
-					? '<div class="empty-state">' +
-						esc(isAr ? "لا توجد إضافات مرصودة." : "No extensions reported.") +
-						"</div>"
-					: exts
-							.map(function (e) {
-								const lvl =
-									e.risk === "high"
-										? "alert"
-										: e.risk === "medium"
-											? "review"
-											: "clean";
-								const perms = Array.isArray(e.high_risk_permissions)
-									? e.high_risk_permissions
-									: [];
-								const desc =
-									(e.browser || "Browser") +
-									" · v" +
-									(e.version || "?") +
-									" · " +
-									(perms.length > 0
-										? (isAr ? "صلاحيات عالية: " : "High-risk permissions: ") +
-											perms.join(", ")
-										: isAr
-											? "لا توجد صلاحيات خطيرة"
-											: "No high-risk permissions");
-								return buildFindingRow({
-									level: lvl,
-									title: e.name || e.id,
-									badge:
-										e.risk === "high"
-											? isAr
-												? "عالية"
-												: "High"
-											: e.risk === "medium"
-												? isAr
-													? "متوسطة"
-													: "Medium"
-												: isAr
-													? "منخفضة"
-													: "Low",
-									desc: desc,
-									tech: [e.id],
-								});
-							})
-							.join("");
-			html += buildSection(
-				isAr ? "الإضافات المثبّتة" : "Installed extensions",
-				exts.length,
-				rows,
-			);
-		} else if (key === "network_snapshot") {
-			const hosts = getHostsOverrides(currentReport);
-			const hRows =
-				hosts.length === 0
-					? '<div class="empty-state">' +
-						esc(
-							isAr
-								? "ملف hosts في وضعه الافتراضي."
-								: "Default hosts file (clean).",
-						) +
-						"</div>"
-					: hosts
-							.map(function (h) {
-								return buildFindingRow({
-									level: "alert",
-									title: isAr
-										? "إدخال مخصص في ملف hosts"
-										: "Modified hosts entry",
-									badge: "hosts",
-									desc: isAr
-										? "قد يعيد توجيه المواقع نحو عنوان مختلف."
-										: "Can redirect websites to a different IP address.",
-									tech: [h],
-								});
-							})
-							.join("");
-			html += buildSection(
-				isAr ? "تعديلات ملف hosts" : "Hosts file entries",
-				hosts.length,
-				hRows,
-			);
-
-			const out = Array.isArray(m.outbound) ? m.outbound : [];
-			const lst = Array.isArray(m.listening) ? m.listening : [];
-
-			const oRows =
-				out.length === 0
-					? '<div class="empty-state">' +
-						esc(
-							isAr
-								? "لا توجد اتصالات خارجية."
-								: "No active outbound connections.",
-						) +
-						"</div>"
-					: out
-							.map(function (c) {
-								return buildFindingRow({
-									level: c.suspicious ? "alert" : "clean",
-									title:
-										(c.process || "process") +
-										" → " +
-										c.remote_ip +
-										":" +
-										c.remote_port,
-									badge: c.suspicious
-										? isAr
-											? "مشبوه"
-											: "Flagged"
-										: isAr
-											? "صادر"
-											: "Outbound",
-									desc:
-										"PID " +
-										c.pid +
-										" · Local " +
-										c.local_ip +
-										":" +
-										c.local_port,
-									tech: [c.path],
-								});
-							})
-							.join("");
-			html += buildSection(
-				isAr ? "الاتصالات الصادرة" : "Outbound connections",
-				out.length,
-				oRows,
-			);
-
-			if (lst.length > 0) {
-				const lRows = lst
-					.map(function (c) {
-						return buildFindingRow({
-							level: c.suspicious ? "alert" : "clean",
-							title: (c.process || "process") + " :" + c.local_port,
-							badge: c.suspicious
-								? isAr
-									? "مشبوه"
-									: "Flagged"
-								: isAr
-									? "استماع"
-									: "Listening",
-							desc: "PID " + c.pid + " · Bind " + c.local_ip,
-							tech: [c.path],
-						});
-					})
-					.join("");
-				html += buildSection(
-					isAr ? "المنافذ المفتوحة (Listening)" : "Listening ports",
-					lst.length,
-					lRows,
-				);
-			}
-		} else if (key === "power_timeline") {
-			const evs = Array.isArray(m.events) ? m.events : [];
-			const rows =
-				evs.length === 0
-					? '<div class="empty-state">' +
-						esc(
-							isAr
-								? "لا توجد أحداث طاقة مسجّلة."
-								: "No sleep/wake events recorded.",
-						) +
-						"</div>"
-					: evs
-							.map(function (ev) {
-								return buildFindingRow({
-									level: ev.off_hours ? "review" : "clean",
-									title: "Event " + ev.event_id + " — " + (ev.event_type || ""),
-									badge: ev.off_hours
-										? isAr
-											? "ليلي 00–06"
-											: "Night 00–06h"
-										: isAr
-											? "عادي"
-											: "Day",
-									desc: (ev.time_utc || "") + " · " + (ev.summary || ""),
-									tech: ev.provider ? [ev.provider] : [],
-								});
-							})
-							.join("");
-			html += buildSection(
-				(isAr ? "آخر " : "Last ") +
-					(m.window_days || 30) +
-					(isAr ? " يوماً" : " days"),
-				evs.length,
-				rows,
-			);
-		}
-
-		document.getElementById("detail-body").innerHTML = html;
-		panel.hidden = false;
+		document.documentElement.lang = lang;
+		document.documentElement.dir = t.dir;
+		document.title = t.pageTitle;
+		document.getElementById("btn-lang-label").textContent = t.langBtn;
+		document.querySelectorAll("[data-i18n]").forEach(function (el) {
+			const k = el.getAttribute("data-i18n");
+			if (t[k] != null) el.textContent = t[k];
+		});
+		renderChecklist();
+		if (currentReport) renderReport();
+		renderDropUi();
 	}
 
-	/* Recovery Checklist */
+	/* Checklist */
 	function getChecklistState() {
 		try {
-			const raw = safeGet(STORAGE_CHECKLIST);
-			const parsed = raw ? JSON.parse(raw) : {};
-			return parsed && typeof parsed === "object" ? parsed : {};
+			return JSON.parse(safeGet(STORAGE_CHECKLIST) || "{}") || {};
 		} catch (e) {
 			return {};
 		}
 	}
-
 	function renderChecklist() {
 		const wrap = document.getElementById("checklist-stages");
-		const state = getChecklistState();
+		const st = getChecklistState();
 		wrap.innerHTML = "";
-		let total = 0;
-		let done = 0;
-
+		let total = 0,
+			done = 0;
 		CHECKLIST_STAGES.forEach(function (stage) {
 			const col = document.createElement("div");
 			col.className = "stage-col";
-
 			const h = document.createElement("h3");
 			h.className = "stage-col-title";
 			h.textContent = lang === "ar" ? stage.ar : stage.en;
 			col.appendChild(h);
-
-			stage.items.forEach(function (item) {
+			stage.items.forEach(function (it) {
 				total++;
-				const checked = Boolean(state[item.id]);
+				const checked = Boolean(st[it.id]);
 				if (checked) done++;
-
 				const lbl = document.createElement("label");
 				lbl.className = "check-item" + (checked ? " done" : "");
-
-				const cb = document.createElement("input");
-				cb.type = "checkbox";
-				cb.checked = checked;
-				cb.addEventListener("change", function () {
+				const inp = document.createElement("input");
+				inp.type = "checkbox";
+				inp.checked = checked;
+				inp.addEventListener("change", function () {
 					const next = getChecklistState();
-					next[item.id] = cb.checked;
+					next[it.id] = inp.checked;
 					safeSet(STORAGE_CHECKLIST, JSON.stringify(next));
 					renderChecklist();
 				});
-
-				const box = document.createElement("div");
-				const ti = document.createElement("span");
-				ti.className = "check-item-title";
-				ti.textContent = lang === "ar" ? item.arT : item.enT;
-				const de = document.createElement("span");
-				de.className = "check-item-desc";
-				de.textContent = lang === "ar" ? item.arD : item.enD;
-				box.appendChild(ti);
-				box.appendChild(de);
-
-				lbl.appendChild(cb);
-				lbl.appendChild(box);
+				const span = document.createElement("span");
+				span.textContent = lang === "ar" ? it.ar : it.en;
+				lbl.appendChild(inp);
+				lbl.appendChild(span);
 				col.appendChild(lbl);
 			});
-
 			wrap.appendChild(col);
 		});
-
-		const pct = total === 0 ? 0 : Math.round((done / total) * 100);
 		document.getElementById("checklist-count").textContent = done + "/" + total;
-		document.getElementById("checklist-fill").style.width = pct + "%";
+		document.getElementById("checklist-fill").style.width =
+			(total ? Math.round((done / total) * 100) : 0) + "%";
 	}
 
-	/* Load Report */
+	/* Load Report, Export, WhatsApp Summary */
 	function loadReport(obj, kind, fileName) {
 		if (!obj || typeof obj !== "object" || !obj.modules) {
-			showToast(I18N[lang].toasts.invalid);
-			return false;
+			showToast(I18N[lang].toasts.invalidJson);
+			return;
 		}
 		currentReport = obj;
 		currentSourceKind = kind;
 		currentFileName = fileName || "";
-		selectedCategory = null; // keep initial verdict view ultra-calm and scannable in 5 seconds
+		selectedCategory = null;
+		if (dropStatus === "too_large" || dropStatus === "error")
+			dropStatus = "active";
 		renderReport();
-		window.scrollTo({ top: 0, behavior: "smooth" });
-		return true;
 	}
-
 	function handleFile(file) {
 		if (!file) return;
 		const reader = new FileReader();
-		reader.onload = function (ev) {
+		reader.onload = function () {
 			try {
-				const parsed = JSON.parse(String(ev.target.result || ""));
-				if (loadReport(parsed, "local", file.name)) {
-					showToast(I18N[lang].toasts.loaded);
-				}
+				loadReport(JSON.parse(String(reader.result || "")), "local", file.name);
 			} catch (e) {
-				showToast(I18N[lang].toasts.invalid);
+				showToast(I18N[lang].toasts.invalidJson);
 			}
 		};
 		reader.readAsText(file, "utf-8");
 	}
-
-	/* 1-Click WhatsApp Summary */
 	function copyWhatsAppSummary() {
 		if (!currentReport) return;
-		const t = I18N[lang];
 		const clean = buildRedactedReport(currentReport);
+		const nr = normalizeReport(clean);
 		const sc = clean.summary_counts || {};
-		const sys = (clean.modules && clean.modules.system_info) || {};
-		const hosts = getHostsOverrides(clean);
 		const score = Math.max(0, Math.min(100, Number(clean.risk_score || 0)));
-		const verdict = String(
-			clean.verdict ||
-				(score >= 55 ? "ALERT" : score >= 20 ? "REVIEW" : "CLEAN"),
-		).toUpperCase();
-		const drops = (
-			(clean.modules &&
-				clean.modules.suspicious_drops &&
-				clean.modules.suspicious_drops.items) ||
-			[]
-		).slice(0, 3);
-
+		const verd = String(clean.verdict || "CLEAN").toUpperCase();
 		const lines =
 			lang === "ar"
 				? [
-						"CleanRoom — ملخص الفحص (منقّى)",
-						"النتيجة: " + score + "/100 (" + verdict + ")",
+						"CleanRoom X-Ray — ملخص الفحص (" + nr.schema + ")",
+						"النتيجة: " + score + "/100 (" + verd + ")",
 						"الجهاز: " +
-							(sys.hostname || "REDACTED") +
+							(nr.sys.hostname || "REDACTED") +
 							" | Build " +
-							(sys.os_build || "—"),
-						"Defender: " +
-							(sc.defender_threats || 0) +
-							" تهديد | " +
-							(sc.defender_exclusions || 0) +
-							" استثناءات",
-						"ملفات مشبوهة (عالية): " + (sc.suspicious_drops_high || 0),
-						"التشغيل التلقائي: " + (sc.persistence_flags || 0),
-						"إضافات خطيرة: " + (sc.high_risk_extensions || 0),
-						"الشبكة و Hosts: " + (sc.network_flags || 0) + " / " + hosts.length,
-						"استيقاظ ليلي: " + (sc.off_hours_wakes || 0),
+							(nr.sys.os_build || "—"),
+						"الحسابات: " +
+							(sc.profiles_scanned || 0) +
+							"/" +
+							(sc.profiles_expected || 0) +
+							" | تهديدات Defender: " +
+							(sc.defender_threats || 0),
+						"ثنائيات/سكريبتات خطيرة: " +
+							((sc.binary_high_risk || sc.suspicious_drops_high || 0) +
+								(sc.script_high_risk || 0)) +
+							" | إضافات خطيرة: " +
+							(sc.high_risk_extensions || 0),
+						"استمرارية مشبوهة: " +
+							(sc.persistence_flags || 0) +
+							" | RMM/شبكة: " +
+							(sc.network_flags || 0),
 					]
 				: [
-						"CleanRoom — Scan Summary (Redacted)",
-						"Verdict: " + score + "/100 (" + verdict + ")",
+						"CleanRoom X-Ray Summary (" + nr.schema + ")",
+						"Score: " + score + "/100 [" + verd + "]",
 						"Host: " +
-							(sys.hostname || "REDACTED") +
+							(nr.sys.hostname || "REDACTED") +
 							" | Build " +
-							(sys.os_build || "—"),
-						"Defender: " +
-							Number(sc.defender_threats || 0) +
-							(Number(sc.defender_threats || 0) === 1
-								? " threat"
-								: " threats") +
-							" | " +
-							Number(sc.defender_exclusions || 0) +
-							(Number(sc.defender_exclusions || 0) === 1
-								? " exclusion"
-								: " exclusions"),
-						"Suspicious Files (High): " + (sc.suspicious_drops_high || 0),
-						"Startup Flags: " + (sc.persistence_flags || 0),
-						"High-Risk Extensions: " + (sc.high_risk_extensions || 0),
-						"Network / Hosts: " +
-							(sc.network_flags || 0) +
-							" / " +
-							hosts.length,
-						"Night Wakes: " + (sc.off_hours_wakes || 0),
+							(nr.sys.os_build || "—"),
+						"Profiles: " +
+							(sc.profiles_scanned || 0) +
+							"/" +
+							(sc.profiles_expected || 0) +
+							" | Defender Threats: " +
+							(sc.defender_threats || 0),
+						"High-Risk Bins/Scripts: " +
+							((sc.binary_high_risk || sc.suspicious_drops_high || 0) +
+								(sc.script_high_risk || 0)) +
+							" | High-Risk Ext: " +
+							(sc.high_risk_extensions || 0),
+						"Persistence Flags: " +
+							(sc.persistence_flags || 0) +
+							" | RMM/Net Flags: " +
+							(sc.network_flags || 0),
 					];
-
-		if (drops.length > 0) {
-			lines.push(lang === "ar" ? "أبرز الملفات:" : "Top Files:");
-			drops.forEach(function (d) {
-				lines.push(
-					"- " +
-						(d.name || "file") +
-						" [" +
-						(d.sig_status || "unknown") +
-						"] " +
-						(d.sha256 ? d.sha256.slice(0, 12) + "…" : ""),
-				);
-			});
-		}
-
 		copyText(lines.join("\n"), function () {
-			const lbl = document.getElementById("btn-whatsapp-label");
-			lbl.textContent = t.btnCopied;
-			clearTimeout(waResetTimer);
-			waResetTimer = setTimeout(function () {
-				lbl.textContent = I18N[lang].btnWhatsapp;
-			}, 2000);
-			showToast(t.toasts.waCopied);
+			showToast(I18N[lang].toasts.copied);
 		});
 	}
-
-	/* 1-Click Clean JSON Download */
 	function downloadCleanJson() {
 		if (!currentReport) return;
 		const clean = buildRedactedReport(currentReport);
 		const blob = new Blob([JSON.stringify(clean, null, 2)], {
-			type: "application/json;charset=utf-8",
+			type: "application/json",
 		});
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement("a");
 		a.href = url;
-		a.download = "cleanroom_report_clean.json";
+		a.download = "cleanroom_report_sanitized.json";
 		document.body.appendChild(a);
 		a.click();
 		document.body.removeChild(a);
-		setTimeout(function () {
-			URL.revokeObjectURL(url);
-		}, 1000);
+		URL.revokeObjectURL(url);
 		showToast(I18N[lang].toasts.exported);
 	}
 
-	/* Source Transparency Modal (local relative files only) */
+	/* Source Transparency Modal */
 	async function openSourceModal(which) {
-		const modal = document.getElementById("source-modal");
-		modal.hidden = false;
+		document.getElementById("source-modal").hidden = false;
 		activeSourceTab = which || activeSourceTab || "ps1";
 		await renderSourceTab(activeSourceTab);
 	}
-
 	async function renderSourceTab(which) {
 		activeSourceTab = which;
 		document.querySelectorAll(".file-tab").forEach(function (tab) {
-			const isActive = tab.getAttribute("data-src") === which;
-			tab.classList.toggle("active", isActive);
-			tab.setAttribute("aria-selected", isActive ? "true" : "false");
+			const a = tab.getAttribute("data-src") === which;
+			tab.classList.toggle("active", a);
+			tab.setAttribute("aria-selected", a ? "true" : "false");
 		});
-
 		const pre = document.getElementById("source-pre");
 		const pill = document.getElementById("source-verify-pill");
 		const hashRow = document.getElementById("source-hash-row");
 		const shaVal = document.getElementById("source-sha-val");
-
 		if (!sourceCache[which]) {
 			pre.textContent = "Loading...";
 			pill.hidden = true;
@@ -2181,41 +3237,30 @@
 				).length;
 				let hex = "";
 				if (window.crypto && window.crypto.subtle) {
-					const digest = await window.crypto.subtle.digest("SHA-256", buf);
-					hex = Array.from(new Uint8Array(digest))
+					const dig = await window.crypto.subtle.digest("SHA-256", buf);
+					hex = Array.from(new Uint8Array(dig))
 						.map(function (b) {
 							return b.toString(16).padStart(2, "0");
 						})
 						.join("");
 				}
 				sourceCache[which] = { text: txt, netHits: netHits, sha256: hex };
-			} catch (err) {
+			} catch (e) {
 				pre.textContent =
 					"Unable to preview inline from this origin. Use the download links below.";
 				return;
 			}
 		}
-
-		const data = sourceCache[which];
-		pre.textContent = data.text;
+		const d = sourceCache[which];
+		pre.textContent = d.text;
 		pill.hidden = false;
-		if (data.netHits === 0) {
-			pill.setAttribute("data-level", "clean");
-			pill.textContent = I18N[lang].netClean;
-		} else {
-			pill.setAttribute("data-level", "alert");
-			pill.textContent = data.netHits + " " + I18N[lang].netCheck;
-		}
-		if (data.sha256) {
-			hashRow.hidden = false;
-			shaVal.textContent = data.sha256;
-		} else {
-			hashRow.hidden = true;
-		}
-	}
-
-	function closeSourceModal() {
-		document.getElementById("source-modal").hidden = true;
+		pill.setAttribute("data-level", d.netHits === 0 ? "clean" : "alert");
+		pill.textContent =
+			d.netHits === 0
+				? I18N[lang].netClean
+				: d.netHits + " " + I18N[lang].netCheck;
+		hashRow.hidden = !d.sha256;
+		shaVal.textContent = d.sha256 || "";
 	}
 
 	/* Event Wiring */
@@ -2224,42 +3269,23 @@
 		safeSet(STORAGE_THEME, theme);
 		applyTheme();
 	});
-
 	document.getElementById("btn-lang").addEventListener("click", function () {
 		lang = lang === "en" ? "ar" : "en";
 		safeSet(STORAGE_LANG, lang);
 		applyI18n();
 	});
-
-	document.getElementById("brand-home").addEventListener("click", function (e) {
-		if (!document.getElementById("view-report").hidden) {
-			e.preventDefault();
-			currentReport = null;
-			selectedCategory = null;
-			document.getElementById("view-report").hidden = true;
-			document.getElementById("view-landing").hidden = false;
-			window.scrollTo({ top: 0, behavior: "smooth" });
-		}
-	});
-
 	document.getElementById("btn-sample").addEventListener("click", function () {
-		loadReport(SAMPLE_REPORT, "sample", "");
-		showToast(I18N[lang].toasts.sample);
+		loadReport(SAMPLE_REPORT, "sample", "demo_report.json");
 	});
-
 	document
 		.getElementById("btn-load-another")
 		.addEventListener("click", function () {
 			currentReport = null;
 			selectedCategory = null;
 			document.getElementById("view-report").hidden = true;
+			document.getElementById("detail-backdrop").hidden = true;
 			document.getElementById("view-landing").hidden = false;
-			window.scrollTo({ top: 0, behavior: "smooth" });
 		});
-
-	document
-		.getElementById("btn-send-direct")
-		.addEventListener("click", sendReportDirectly);
 	document
 		.getElementById("btn-whatsapp")
 		.addEventListener("click", copyWhatsAppSummary);
@@ -2267,34 +3293,53 @@
 		.getElementById("btn-download-json")
 		.addEventListener("click", downloadCleanJson);
 	document
+		.getElementById("btn-send-direct")
+		.addEventListener("click", sendReportDirectly);
+	document
+		.getElementById("chk-strip-host")
+		.addEventListener("change", renderDropUi);
+	document
+		.getElementById("chk-strip-user")
+		.addEventListener("change", renderDropUi);
+	document
+		.getElementById("chk-strip-ip")
+		.addEventListener("change", renderDropUi);
+
+	document
 		.getElementById("btn-close-detail")
 		.addEventListener("click", function () {
 			selectedCategory = null;
-			renderStatusGrid();
-			renderDetailPanel();
+			document.getElementById("detail-backdrop").hidden = true;
+			if (currentReport) renderStatusGrid(normalizeReport(currentReport));
 		});
-
-	/* Delegated copy button handler inside detail panel (zero inline JS) */
 	document
-		.getElementById("detail-body")
+		.getElementById("detail-backdrop")
 		.addEventListener("click", function (e) {
-			const btn = e.target.closest("[data-copy]");
-			if (!btn) return;
-			const val = btn.getAttribute("data-copy");
-			copyText(val, function () {
-				const prev = btn.textContent;
-				btn.textContent = I18N[lang].copiedShort;
-				setTimeout(function () {
-					btn.textContent = prev;
-				}, 1400);
-				showToast(I18N[lang].toasts.pathCopied);
-			});
+			if (e.target.id === "detail-backdrop") {
+				selectedCategory = null;
+				document.getElementById("detail-backdrop").hidden = true;
+				if (currentReport) renderStatusGrid(normalizeReport(currentReport));
+			}
 		});
 
-	/* Dropzone & File Input */
-	const dropzone = document.getElementById("dropzone");
-	const fileInput = document.getElementById("file-input");
+	document
+		.getElementById("btn-toggle-checklist")
+		.addEventListener("click", function () {
+			const c = document.getElementById("checklist-content");
+			const open = c.hidden;
+			c.hidden = !open;
+			this.setAttribute("aria-expanded", open ? "true" : "false");
+		});
+	document
+		.getElementById("btn-reset-checklist")
+		.addEventListener("click", function () {
+			safeSet(STORAGE_CHECKLIST, "{}");
+			renderChecklist();
+			showToast(I18N[lang].toasts.reset);
+		});
 
+	const fileInput = document.getElementById("file-input");
+	const dropzone = document.getElementById("dropzone");
 	dropzone.addEventListener("click", function () {
 		fileInput.click();
 	});
@@ -2308,75 +3353,21 @@
 		if (fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]);
 		fileInput.value = "";
 	});
-	dropzone.addEventListener("dragover", function (e) {
-		e.preventDefault();
-		dropzone.classList.add("dragover");
-	});
-	dropzone.addEventListener("dragleave", function () {
-		dropzone.classList.remove("dragover");
-	});
-	dropzone.addEventListener("drop", function (e) {
-		e.preventDefault();
-		e.stopPropagation();
-		dropzone.classList.remove("dragover");
-		dragDepth = 0;
-		document.getElementById("global-drop-overlay").hidden = true;
-		if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
-			handleFile(e.dataTransfer.files[0]);
-		}
-	});
-
-	/* Global drop support so a user can swap reports anytime */
-	window.addEventListener("dragenter", function (e) {
-		if (
-			e.dataTransfer &&
-			e.dataTransfer.types &&
-			Array.from(e.dataTransfer.types).indexOf("Files") !== -1
-		) {
-			dragDepth++;
-			if (!document.getElementById("view-report").hidden) {
-				document.getElementById("global-drop-overlay").hidden = false;
-			}
-		}
-	});
-	window.addEventListener("dragover", function (e) {
-		e.preventDefault();
-	});
-	window.addEventListener("dragleave", function () {
-		dragDepth = Math.max(0, dragDepth - 1);
-		if (dragDepth === 0) {
-			document.getElementById("global-drop-overlay").hidden = true;
-		}
-	});
-	window.addEventListener("drop", function (e) {
-		e.preventDefault();
-		dragDepth = 0;
-		document.getElementById("global-drop-overlay").hidden = true;
-		if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
-			handleFile(e.dataTransfer.files[0]);
-		}
-	});
-
-	/* Collapsible Checklist */
-	document
-		.getElementById("btn-toggle-checklist")
-		.addEventListener("click", function () {
-			const btn = this;
-			const content = document.getElementById("checklist-content");
-			const expanded = btn.getAttribute("aria-expanded") === "true";
-			btn.setAttribute("aria-expanded", expanded ? "false" : "true");
-			content.hidden = expanded;
+	["dragenter", "dragover"].forEach(function (ev) {
+		dropzone.addEventListener(ev, function (e) {
+			e.preventDefault();
+			dropzone.classList.add("dragover");
 		});
-
-	document
-		.getElementById("btn-reset-checklist")
-		.addEventListener("click", function () {
-			safeSet(STORAGE_CHECKLIST, "{}");
-			renderChecklist();
-			showToast(I18N[lang].toasts.resetDone);
+	});
+	["dragleave", "drop"].forEach(function (ev) {
+		dropzone.addEventListener(ev, function (e) {
+			e.preventDefault();
+			dropzone.classList.remove("dragover");
+			if (ev === "drop" && e.dataTransfer && e.dataTransfer.files[0])
+				handleFile(e.dataTransfer.files[0]);
 		});
+	});
 
-	/* Source Modal wiring */
 	document
 		.getElementById("btn-open-source")
 		.addEventListener("click", function () {
@@ -2389,22 +3380,29 @@
 		});
 	document
 		.getElementById("btn-close-source")
-		.addEventListener("click", closeSourceModal);
+		.addEventListener("click", function () {
+			document.getElementById("source-modal").hidden = true;
+		});
 	document
 		.getElementById("source-modal")
 		.addEventListener("click", function (e) {
-			if (e.target === this) closeSourceModal();
+			if (e.target.id === "source-modal")
+				document.getElementById("source-modal").hidden = true;
 		});
 	document.querySelectorAll(".file-tab").forEach(function (tab) {
 		tab.addEventListener("click", function () {
 			renderSourceTab(tab.getAttribute("data-src"));
 		});
 	});
-	window.addEventListener("keydown", function (e) {
-		if (e.key === "Escape") closeSourceModal();
+	document.addEventListener("keydown", function (e) {
+		if (e.key === "Escape") {
+			document.getElementById("source-modal").hidden = true;
+			document.getElementById("detail-backdrop").hidden = true;
+			selectedCategory = null;
+		}
 	});
 
-	/* Boot */
+	/* Init */
 	parseOptInDropParams();
 	applyTheme();
 	applyI18n();

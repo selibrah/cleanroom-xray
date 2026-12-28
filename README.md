@@ -1,25 +1,24 @@
-# CleanRoom (`cleanroom.v1`)
+# CleanRoom X-Ray v3 (`cleanroom.v3`)
 
-Calm, minimalist, 100% client-side Windows security report viewer paired with a 100% offline, read-only PowerShell 5.1 collector.
+Calm, minimalist, 100% client-side Windows DFIR Evidence & Receipts viewer paired with a 100% offline, read-only PowerShell 5.1 collector (12 deep modules synthesized from a 10-expert DFIR council).
 
 - **Live App (GitHub Pages):** https://selibrah.github.io/cleanroom-xray/
-- **Languages:** English (default) & Arabic (`EN / AR` with RTL support)
+- **Languages:** English (default) & Moroccan Darija / Arabic (`EN / AR` with RTL)
 - **Themes:** Crisp Light (default) & Slate Dark toggle
-- **Privacy First:** Zero uploads, zero external CDNs, zero cookies/password access.
+- **Backwards Compatible:** Supports both `cleanroom.v3` and legacy `cleanroom.v1` JSON reports.
 
 ## 1-Click Workflow
 
-1. Click **Download Scanner (ZIP)** (`collector/CleanRoom_Scanner.zip` — contains `CleanRoom_Scanner/RUN_CLEANROOM.bat` and `CleanRoom_Scanner/CleanRoom_Collector.ps1`).
-2. Unzip the folder, turn **Wi-Fi / Airplane Mode ON**, then right-click `RUN_CLEANROOM.bat` → **Run as administrator**.
-3. Drop `Desktop\CleanRoom_Bundle_*\cleanroom_report.json` onto the web app (or click **Try Sample Report** to preview immediately).
-4. Review the 6 status cards, click any card for details, copy the sanitized **WhatsApp Summary**, or download the redacted JSON.
+1. Download **`collector/CleanRoom_Scanner.zip`** (`35 KB` — contains `CleanRoom_Scanner/RUN_CLEANROOM.bat` and `CleanRoom_Scanner/CleanRoom_Collector.ps1`).
+2. Unzip, turn **Wi-Fi / Airplane Mode ON**, close browsers/AdsPower if possible, then right-click `RUN_CLEANROOM.bat` → **Run as administrator**.
+3. Drop `Desktop\CleanRoom_Bundle_*\cleanroom_report.json` onto the web app (or click **Try Sample Report (v3)** to preview immediately).
+4. Review the **Access & Coverage Strip** (`X/12 Modules Complete`), the **Action Needed From You** card (local access prompts + manual cloud console checks), and click any of the **8 Evidence & Receipts** cards for the slide-over detail drawer (SHA-256, 1-click VirusTotal hash lookup without file uploads, UTC timestamps, Event IDs, and anonymized `[USER_XX_xxxx]` tags).
 
 ## Security Guarantees
 
-- **Offline & Read-Only Collector (`collector/CleanRoom_Collector.ps1`):** Runs cleanly in Airplane Mode. Zero network calls, zero execution of scanned files, zero credential/cookie reads.
-- **Zero-Upload Viewer (`index.html`, `styles.css`, `app.js`):** Reports are parsed purely via browser `FileReader`. Zero external fonts, scripts, or analytics.
-- **Redaction & Escaping:** All dynamic fields rendered via `textContent` or strict `esc()`. PC name, username, and local IPs are redacted by default when copying or downloading.
+- **Offline & Read-Only (`collector/CleanRoom_Collector.ps1`):** Pure ASCII + UTF-8 BOM, PowerShell 5.1 compatible, zero network calls, zero `Add-Type`/`iex`/`FromBase64String`, zero execution of scanned files, zero cookies/passwords/Local State/IndexedDB/quarantine-payload reads.
+- **Zero-Upload Viewer (`index.html`, `styles.css`, `app.js`):** Parsed strictly via browser `FileReader`. Zero external CDNs/fonts/pixel art. Strict `esc()` / `textContent` against XSS. Opt-in 1-shot `#drop=...&t=...` delivery preserved.
 
 ## License
 
-MIT — see [LICENSE](./LICENSE). All sample records are synthetic RFC 5737 documentation placeholders (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`).
+MIT — see [LICENSE](./LICENSE). All sample records are synthetic RFC 5737 placeholders.
