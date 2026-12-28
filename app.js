@@ -1,347 +1,748 @@
-/* CleanRoom X-Ray — 100% Client-Side Forensic Controller (Darija + FR/EN) */
+/* CleanRoom v2 — 100% Client-Side Security Report Viewer (0 External Calls, Strict Escaping) */
 (function () {
 	"use strict";
 
-	const PLAYBOOK_STORAGE_KEY = "cleanroom_xray_playbook_v1";
+	const STORAGE_CHECKLIST = "cleanroom_v2_checklist";
+	const STORAGE_THEME = "cleanroom_v2_theme";
+	const STORAGE_LANG = "cleanroom_v2_lang";
+
+	/* Embedded synthetic RFC 5737 demo report (mirrors demo_report.json for instant offline 1-click preview) */
+	const SAMPLE_REPORT = {
+		schema_version: "cleanroom.v1",
+		generated_at: "2026-12-28T09:42:18Z",
+		collector: {
+			name: "CleanRoom X-Ray Offline Collector",
+			version: "1.0.0",
+			offline: true,
+			read_only: true,
+			sanitized: true,
+		},
+		risk_score: 78,
+		verdict: "ALERT",
+		summary_counts: {
+			defender_threats: 1,
+			defender_exclusions: 2,
+			suspicious_drops_high: 2,
+			persistence_flags: 3,
+			network_flags: 1,
+			high_risk_extensions: 1,
+			off_hours_wakes: 4,
+		},
+		modules: {
+			system_info: {
+				status: "review",
+				identity_masked: true,
+				hostname: "PC-DEMO84",
+				username: "USER-DEMO21",
+				os_name: "Microsoft Windows 11 Pro (Demo Sample)",
+				os_version: "10.0.22631",
+				os_build: "22631",
+				architecture: "AMD64",
+				uptime_hours: 14.5,
+				is_admin: true,
+				powershell_ver: "5.1.22621",
+				defender_status: {
+					available: true,
+					antivirus_enabled: true,
+					realtime_protection: true,
+					behavior_monitor_enabled: false,
+					ioav_protection_enabled: true,
+					tamper_protected: false,
+					signature_age_days: 1,
+					quick_scan_age_days: 12,
+				},
+			},
+			defender_audit: {
+				status: "alert",
+				threat_count: 1,
+				detection_count: 1,
+				exclusion_count: 2,
+				note: "",
+				exclusions: {
+					paths: ["%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync"],
+					processes: [],
+					extensions: [".dll"],
+					ips: [],
+				},
+				threats: [
+					{
+						threat_id: "2147900001",
+						name: "TrojanSpy:Win32/DemoStealer!ml",
+						severity_id: 5,
+						is_active: false,
+						did_execute: true,
+						resources: [
+							"file:_C:\\Users\\USER-DEMO\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",
+						],
+					},
+				],
+				detections: [
+					{
+						threat_id: "2147900001",
+						detected_at: "2026-12-27T02:18:44Z",
+						process: "C:\\Windows\\System32\\rundll32.exe",
+						action_ok: true,
+						resources: [
+							"%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",
+						],
+					},
+				],
+			},
+			suspicious_drops: {
+				status: "alert",
+				files_checked: 348,
+				flagged_count: 3,
+				high_risk_cnt: 2,
+				items: [
+					{
+						name: "sync_helper.dll",
+						location: "%LOCALAPPDATA%",
+						path: "%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",
+						extension: ".dll",
+						size_kb: 412.5,
+						modified_at: "2026-12-26T23:51:10Z",
+						created_at: "2026-12-26T23:51:10Z",
+						recent_30d: true,
+						sig_status: "NotSigned",
+						signer: "",
+						sha256:
+							"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+						risk: "high",
+					},
+					{
+						name: "update_check.ps1",
+						location: "%APPDATA%",
+						path: "%USERPROFILE%\\AppData\\Roaming\\NetUtilDemo\\update_check.ps1",
+						extension: ".ps1",
+						size_kb: 18.2,
+						modified_at: "2026-12-27T01:09:03Z",
+						created_at: "2026-12-27T01:09:03Z",
+						recent_30d: true,
+						sig_status: "NotSigned",
+						signer: "",
+						sha256:
+							"8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4",
+						risk: "high",
+					},
+					{
+						name: "demo_installer_v2.exe",
+						location: "Downloads",
+						path: "%USERPROFILE%\\Downloads\\demo_installer_v2.exe",
+						extension: ".exe",
+						size_kb: 2940.0,
+						modified_at: "2026-12-10T14:22:00Z",
+						created_at: "2026-12-10T14:22:00Z",
+						recent_30d: true,
+						sig_status: "HashMismatch",
+						signer: "Unknown Demo Publisher",
+						sha256:
+							"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+						risk: "medium",
+					},
+				],
+			},
+			power_timeline: {
+				status: "review",
+				window_days: 30,
+				total_events: 8,
+				off_hours_wakes: 4,
+				events: [
+					{
+						event_id: 507,
+						event_type: "Modern Standby (Exit/Wake)",
+						provider: "Microsoft-Windows-Kernel-Power",
+						time_utc: "2026-12-27T03:12:41Z",
+						local_hour: 3,
+						off_hours: true,
+						summary: "The system is exiting connected standby (Demo event).",
+					},
+					{
+						event_id: 506,
+						event_type: "Modern Standby (Entering)",
+						provider: "Microsoft-Windows-Kernel-Power",
+						time_utc: "2026-12-27T02:44:15Z",
+						local_hour: 2,
+						off_hours: false,
+						summary: "The system is entering connected standby (Demo event).",
+					},
+					{
+						event_id: 107,
+						event_type: "Wake (Kernel-Power Resume)",
+						provider: "Microsoft-Windows-Kernel-Power",
+						time_utc: "2026-12-27T02:05:19Z",
+						local_hour: 2,
+						off_hours: true,
+						summary: "The system has resumed from sleep (Demo event).",
+					},
+					{
+						event_id: 42,
+						event_type: "Sleep (Entering)",
+						provider: "Microsoft-Windows-Kernel-Power",
+						time_utc: "2026-12-26T23:59:10Z",
+						local_hour: 23,
+						off_hours: false,
+						summary: "The system is entering sleep (Demo event).",
+					},
+					{
+						event_id: 1,
+						event_type: "Wake (Power-Troubleshooter)",
+						provider: "Microsoft-Windows-Power-Troubleshooter",
+						time_utc: "2026-12-26T04:18:02Z",
+						local_hour: 4,
+						off_hours: true,
+						summary: "Wake Source: Timer - Scheduled task wake (Demo event).",
+					},
+					{
+						event_id: 107,
+						event_type: "Wake (Kernel-Power Resume)",
+						provider: "Microsoft-Windows-Kernel-Power",
+						time_utc: "2026-12-25T01:49:33Z",
+						local_hour: 1,
+						off_hours: true,
+						summary: "The system has resumed from sleep (Demo event).",
+					},
+					{
+						event_id: 1,
+						event_type: "Wake (Power-Troubleshooter)",
+						provider: "Microsoft-Windows-Power-Troubleshooter",
+						time_utc: "2026-12-24T10:04:11Z",
+						local_hour: 10,
+						off_hours: false,
+						summary: "Wake Source: Power Button (Demo event).",
+					},
+					{
+						event_id: 42,
+						event_type: "Sleep (Entering)",
+						provider: "Microsoft-Windows-Kernel-Power",
+						time_utc: "2026-12-23T22:45:00Z",
+						local_hour: 22,
+						off_hours: false,
+						summary: "The system is entering sleep (Demo event).",
+					},
+				],
+			},
+			persistence: {
+				status: "alert",
+				suspicious_count: 3,
+				run_keys: [
+					{
+						hive: "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+						name: "NetUtilSyncDemo",
+						command:
+							'rundll32.exe "%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",Init',
+						suspicious: true,
+					},
+					{
+						hive: "HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+						name: "SecurityHealth",
+						command: "C:\\Windows\\system32\\SecurityHealthSystray.exe",
+						suspicious: false,
+					},
+				],
+				startup_items: [
+					{
+						scope: "User",
+						name: "DemoCloudSync.lnk",
+						path: "%USERPROFILE%\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\DemoCloudSync.lnk",
+						modified_at: "2026-12-26T23:54:00Z",
+					},
+				],
+				scheduled_tasks: [
+					{
+						name: "DemoHealthRefresh",
+						path: "\\",
+						state: "Ready",
+						action:
+							'powershell.exe -WindowStyle Hidden -File "%USERPROFILE%\\AppData\\Roaming\\NetUtilDemo\\update_check.ps1"',
+						suspicious: true,
+					},
+					{
+						name: "DemoBackupWeekly",
+						path: "\\DemoTools\\",
+						state: "Ready",
+						action: "C:\\Program Files\\DemoBackup\\backup.exe --quiet",
+						suspicious: false,
+					},
+				],
+				auto_services: [
+					{
+						name: "DemoAudioHelper",
+						display: "Demo Audio Control Service",
+						state: "Running",
+						path: "C:\\Program Files\\DemoAudio\\service.exe",
+						suspicious: false,
+					},
+				],
+				hosts_overrides: ["198.51.100.42 verify-example.invalid"],
+			},
+			network_snapshot: {
+				status: "alert",
+				listening_count: 3,
+				outbound_count: 4,
+				suspicious_count: 1,
+				listening: [
+					{
+						local_ip: "127.0.0.1",
+						local_port: 44500,
+						pid: 6120,
+						process: "rundll32",
+						path: "%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",
+						suspicious: true,
+					},
+					{
+						local_ip: "0.0.0.0",
+						local_port: 445,
+						pid: 4,
+						process: "System",
+						path: "",
+						suspicious: false,
+					},
+					{
+						local_ip: "127.0.0.1",
+						local_port: 5173,
+						pid: 4412,
+						process: "node",
+						path: "C:\\Program Files\\nodejs\\node.exe",
+						suspicious: false,
+					},
+				],
+				outbound: [
+					{
+						local_ip: "192.0.2.15",
+						local_port: 53411,
+						remote_ip: "203.0.113.77",
+						remote_port: 8443,
+						pid: 6120,
+						process: "rundll32",
+						path: "%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",
+						suspicious: true,
+					},
+					{
+						local_ip: "192.0.2.15",
+						local_port: 53302,
+						remote_ip: "198.51.100.10",
+						remote_port: 443,
+						pid: 3890,
+						process: "chrome",
+						path: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+						suspicious: false,
+					},
+					{
+						local_ip: "192.0.2.15",
+						local_port: 53288,
+						remote_ip: "198.51.100.25",
+						remote_port: 443,
+						pid: 3890,
+						process: "chrome",
+						path: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+						suspicious: false,
+					},
+					{
+						local_ip: "192.0.2.15",
+						local_port: 53110,
+						remote_ip: "203.0.113.12",
+						remote_port: 443,
+						pid: 2104,
+						process: "msedge",
+						path: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+						suspicious: false,
+					},
+				],
+			},
+			browser_extensions: {
+				status: "alert",
+				total_count: 3,
+				high_risk_count: 1,
+				items: [
+					{
+						browser: "Chrome",
+						profile: "Default",
+						id: "demoextaaaaaaaaaaaaaaaaaaaaaaaaa",
+						name: "Demo PDF FastHelper (Suspicious Sample)",
+						version: "1.9.4",
+						high_risk_permissions: [
+							"cookies",
+							"webRequest",
+							"clipboardRead",
+							"<all_urls>",
+						],
+						permission_count: 7,
+						risk: "high",
+					},
+					{
+						browser: "Chrome",
+						profile: "Default",
+						id: "demoextbbbbbbbbbbbbbbbbbbbbbbbbb",
+						name: "Demo Dark Reader Style",
+						version: "4.2.0",
+						high_risk_permissions: ["scripting"],
+						permission_count: 3,
+						risk: "medium",
+					},
+					{
+						browser: "Edge",
+						profile: "Default",
+						id: "demoextccccccccccccccccccccccccc",
+						name: "Demo Notes Offline",
+						version: "2.0.1",
+						high_risk_permissions: [],
+						permission_count: 1,
+						risk: "low",
+					},
+				],
+			},
+		},
+	};
+
+	/* Clean minimal Lucide-style inline SVG icons (1.75px stroke) */
+	const ICONS = {
+		defender_audit:
+			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4.5 5.6v5.8c0 4.9 3.2 9.1 7.5 10.3 4.3-1.2 7.5-5.4 7.5-10.3V5.6L12 2.5Z"/></svg>',
+		suspicious_drops:
+			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 12v4"/><path d="M12 18h.01"/></svg>',
+		persistence:
+			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>',
+		browser_extensions:
+			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 7V5a2 2 0 0 0-4 0v2H7a2 2 0 0 0-2 2v4h2a2 2 0 0 1 0 4H5v2a2 2 0 0 0 2 2h4v-2a2 2 0 0 1 4 0v2h2a2 2 0 0 0 2-2v-4h-2a2 2 0 0 1 0-4h2V9a2 2 0 0 0-2-2h-2Z"/></svg>',
+		network_snapshot:
+			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>',
+		power_timeline:
+			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>',
+	};
+
+	const CARD_ORDER = [
+		"defender_audit",
+		"suspicious_drops",
+		"persistence",
+		"browser_extensions",
+		"network_snapshot",
+		"power_timeline",
+	];
 
 	const I18N = {
-		ar: {
-			dir: "rtl",
-			langToggle: "FR · EN",
-			subtitle: "فحص 3D Voxel للحاسوب · 100% وسط المتصفح · 0 رفع للإنترنت",
-			offlineBadge: "OFFLINE · 0 UPLOAD",
-			tabXray: "3D Voxel PC X-Ray",
-			tabCollector: "تحميل السكانر (Offline)",
-			tabPlaybook: "خطة الإنقاذ (Recovery)",
-			stageTitle: "تشريح الحاسوب 3D Voxel (اسحب للتدوير · اضغط على أي مكعب)",
-			stClean: "سليم",
-			stReview: "مراجعة",
-			stAlert: "خطر",
-			dragHint: "اسحب الفأرة للتدوير · اضغط على مكعب للفحص",
-			explodeLbl: "EXPLODE",
-			riskLabel: "مؤشر الخطر (RISK SCORE)",
-			dropTitle: "📂 جرّ وطلق cleanroom_report.json هنا",
-			dropSub:
-				"كيتقرا 100% فالمتصفح ديالك (FileReader) · حتى بايت ما كيطلع للويب",
-			btnDemo: "⚡ تجربة Demo Scan",
-			btnWa: "📋 نسخ تقرير WhatsApp",
-			btnExport: "💾 تصدير JSON منقّى",
-			redactTitle: "🔒 إزالة معلومات حساسة قبل النسخ / التصدير:",
-			chkHost: "Hostname",
+		en: {
+			dir: "ltr",
+			langBtn: "AR",
+			pageTitle: "CleanRoom — Offline Windows Security Check",
+			offlinePill: "100% Offline · Private",
+			heroTitle: "Check your Windows PC safely — completely offline.",
+			heroSub:
+				"No passwords, no cookies, no uploads. Everything runs locally on your machine.",
+			step1Title: "Get the offline scanner",
+			step1Caption: "Read-only Windows package · 13 KB",
+			btnDownloadZip: "Download Scanner (ZIP)",
+			step1Line1: "Unzip the folder.",
+			step1Line2: "Turn Wi-Fi or Airplane Mode on (disconnect internet).",
+			step1Line3a: "Right-click",
+			step1Line3b: "and choose Run as administrator.",
+			viewSourceLink: "View source (.ps1 / .bat)",
+			step2Title: "Inspect your report",
+			step2Caption: "Opened locally via FileReader · 0 bytes uploaded",
+			dropPrefix: "Drop",
+			dropSuffix: "here or click to choose",
+			dropHint: "Found inside Desktop\\CleanRoom_Bundle_* after scanning",
+			btnSample: "Try Sample Report",
+			step2Foot: "Zero tracking. Zero external requests.",
+			trust1: "Runs in Airplane Mode",
+			trust2: "Never reads passwords or cookies",
+			trust3: "Never executes scanned files",
+			dropAnywhere: "Drop cleanroom_report.json to open it locally",
+			btnWhatsapp: "Copy WhatsApp Summary",
+			btnCopied: "Copied!",
+			btnDownloadJson: "Download Clean JSON",
+			btnLoadAnother: "Load Another",
+			privacyLabel: "Hide when copying or downloading:",
+			chkHost: "PC name",
 			chkUser: "Username",
 			chkIp: "Local IPs",
-			emptyInspector:
-				'ضغط على "تجربة Demo Scan" أو طلق ملف cleanroom_report.json باش يبان التحليل المفصّل هنا.',
-			proof1: "حتى طلب للإنترنت · كيخدم فوضع الطيران",
-			proof2: "ما كيقراش Cookies ولا كلمات السر",
-			proof3: "غير metadata و SHA-256 بلا تشغيل",
-			proof4: "بصمة الكود المباشرة للتحقق",
-			batDesc:
-				"مشغّل شفاف كيفتح PowerShell قدام عينيك (بلا نوافذ مخفية) ويطلق السكانر الأوفلاين.",
-			ps1Desc:
-				"السكريبت الرئيسي ديال 7 وحدات قراءة فقط + شاشة Retro ASCII HUD + منقّي أسرار تلقائي.",
-			dlBat: "📥 تحميل RUN_CLEANROOM.bat",
-			dlPs1: "📥 تحميل CleanRoom_Collector.ps1",
-			btnShowSrc: "👁️ قراءة الكود كامل",
-			btnHideSrc: "🙈 إخفاء الكود",
-			guideTitle: "طريقة الاستعمال الآمن (4 خطوات فوضع الطيران)",
-			s1t: "اقطع الإنترنت",
-			s1d: "حط البيسي فوضع الطيران (Airplane Mode) وطفّي Wi-Fi / حيد كابل الشبكة.",
-			s2t: "حط الملفين فمجلد واحد",
-			s2d: "جمع RUN_CLEANROOM.bat و CleanRoom_Collector.ps1 فنفس المجلد (مثلاً USB نقي).",
-			s3t: "شغّل RUN_CLEANROOM.bat",
-			s3d: "غادي تبان شاشة المسح [1/7]..[7/7] ويتخلّق مجلد CleanRoom_Bundle_* فوق البيرو.",
-			s4t: "افتح التقرير هنا",
-			s4d: "جرّ cleanroom_report.json للصفحة الأولى باش تشوف 3D Voxel X-Ray بلا حتى upload.",
-			srcTitle: "مفتش الشفافية: كود CleanRoom_Collector.ps1",
-			srcHint:
-				'اضغط "قراءة الكود كامل" باش يتحمّل الكود من المستودع ويتفحص تلقائياً ضد أي أمر شبكة.',
-			pbTitle: "تقدّم خطة الاحتواء والاسترجاع (محفوظة فالمتصفح localStorage)",
-			btnResetPb: "إعادة التعيين",
-			footerLeft:
-				"CleanRoom X-Ray · أداة مفتوحة المصدر (MIT) · 100% Client-Side",
-			toastDemo: "تعمّرات العيّنة التجريبية (Demo Scan) بنجاح!",
-			toastLoaded: "تقرأ التقرير محلياً (0 رفع للإنترنت)!",
-			toastInvalid: "الملف ماشي JSON صالح ديال CleanRoom.",
-			toastNeedReport: "حمّل Demo Scan أو طلق ملف cleanroom_report.json أولاً.",
-			toastWaCopied: "تنْسَخ التقرير المنقّى لـ WhatsApp!",
-			toastExported: "تصدّر ملف cleanroom_report_redacted.json محلياً!",
-			toastPbReset: "تصفّرات قائمة التحقق.",
+			checklistTitle: "Recovery checklist",
+			checklistSub: "Saved privately on this device",
+			btnResetChecklist: "Reset progress",
+			footerNote: "CleanRoom · Open source (MIT) · Runs 100% in your browser",
+			sourceModalTitle: "Scanner source code",
+			sourceModalSub: "Inspect every line before running it on Windows.",
+			shaLabel: "SHA-256:",
+			netClean: "0 network commands",
+			netCheck: "commands to review",
+			sampleTag: "Sample report",
+			localTag: "Local report",
+			copyBtn: "Copy",
+			copiedShort: "Copied",
 			verdicts: {
-				CLEAN: "سليم (CLEAN)",
-				REVIEW: "مراجعة (REVIEW)",
-				ALERT: "خطر (ALERT)",
+				clean: "All Clear",
+				review: "Needs Review",
+				alert: "High Risk",
 			},
-			noItems: "حتى عنصر مشبوه فهاد الوحدة.",
-			modules: {
+			headlines: {
+				clean: "No obvious signs of compromise were found.",
+				review: "A few items need a closer look.",
+				alert: "High-risk signs found. Click the flagged cards below.",
+			},
+			pills: {
+				ok: "OK",
+				warnOne: "1 Warning",
+				warnMany: "{n} Warnings",
+				critOne: "1 Critical",
+				critMany: "{n} Critical",
+			},
+			toasts: {
+				sample: "Sample report loaded (synthetic demo data).",
+				loaded: "Report opened locally. Nothing was uploaded.",
+				invalid: "Please choose a valid cleanroom_report.json file.",
+				waCopied: "WhatsApp summary copied.",
+				exported: "Clean JSON downloaded.",
+				resetDone: "Checklist progress cleared.",
+				pathCopied: "Copied to clipboard.",
+			},
+			categories: {
 				defender_audit: {
-					icon: "🛡️",
-					short: "Defender",
-					title: "🛡️ درع Windows Defender",
-				},
-				persistence: {
-					icon: "🧬",
-					short: "Persistence",
-					title: "🧬 نواة الاستمرارية (Persistence)",
+					title: "Windows Defender",
+					subtitle: "Threats and antivirus exclusions",
 				},
 				suspicious_drops: {
-					icon: "📦",
-					short: "Drops",
-					title: "📦 ملفات مشبوهة (Drops & Hashes)",
+					title: "Suspicious Files",
+					subtitle: "Unsigned or risky files in user folders",
 				},
-				network_snapshot: {
-					icon: "🌐",
-					short: "Network",
-					title: "🌐 بورتات واتصالات الشبكة",
+				persistence: {
+					title: "Startup & Persistence",
+					subtitle: "Run keys, scheduled tasks, and auto-start services",
 				},
 				browser_extensions: {
-					icon: "🧩",
-					short: "Extensions",
-					title: "🧩 إضافات المتصفح (Manifest)",
+					title: "Browser Extensions",
+					subtitle: "IDs and high-risk permissions only (no cookies)",
+				},
+				network_snapshot: {
+					title: "Network & Hosts",
+					subtitle: "Active connections and modified hosts entries",
 				},
 				power_timeline: {
-					icon: "🌙",
-					short: "Power/Sleep",
-					title: "🌙 جدول السكون والاستيقاظ",
+					title: "Power & Sleep Timeline",
+					subtitle: "Unexpected wake events (42, 1, 107, 506, 507)",
 				},
 			},
 		},
-		fr: {
-			dir: "ltr",
-			langToggle: "الدارجة",
-			subtitle:
-				"3D Voxel PC forensic viewer · 100% local in browser · 0 upload",
-			offlineBadge: "OFFLINE · 0 UPLOAD",
-			tabXray: "3D Voxel PC X-Ray",
-			tabCollector: "Download Collector (Offline)",
-			tabPlaybook: "Recovery Playbook",
-			stageTitle: "3D Voxel PC Anatomy (drag to rotate · click any cube)",
-			stClean: "Clean",
-			stReview: "Review",
-			stAlert: "Alert",
-			dragHint: "Drag canvas to orbit · Click module to inspect",
-			explodeLbl: "EXPLODE",
-			riskLabel: "RISK SCORE (0–100)",
-			dropTitle: "📂 Drop cleanroom_report.json here",
-			dropSub:
-				"Parsed 100% locally via FileReader · zero bytes leave your device",
-			btnDemo: "⚡ Load Demo Scan",
-			btnWa: "📋 Copy Sanitized (WhatsApp)",
-			btnExport: "💾 Export Redacted JSON",
-			redactTitle: "🔒 Extra privacy stripping before copy / export:",
-			chkHost: "Hostname",
-			chkUser: "Username",
-			chkIp: "Local IPs",
-			emptyInspector:
-				'Click "Load Demo Scan" or drop cleanroom_report.json to inspect forensic findings.',
-			proof1: "Zero network calls · Airplane Mode ready",
-			proof2: "Never reads cookies or saved passwords",
-			proof3: "Metadata & SHA-256 only · never executes",
-			proof4: "Live SHA-256 script integrity hash",
-			batDesc:
-				"Transparent launcher opening a visible PowerShell window (no hidden execution).",
-			ps1Desc:
-				"7 read-only forensic modules + Retro ASCII HUD + regex secret sanitizer.",
-			dlBat: "📥 Download RUN_CLEANROOM.bat",
-			dlPs1: "📥 Download CleanRoom_Collector.ps1",
-			btnShowSrc: "👁️ View Full Source",
-			btnHideSrc: "🙈 Hide Source",
-			guideTitle: "Safe Offline Usage (4 Airplane Mode Steps)",
-			s1t: "Disconnect Network",
-			s1d: "Enable Airplane Mode and turn off Wi-Fi / unplug Ethernet before scanning.",
-			s2t: "Place Both Files Together",
-			s2d: "Keep RUN_CLEANROOM.bat and CleanRoom_Collector.ps1 in the same folder (or clean USB).",
-			s3t: "Run RUN_CLEANROOM.bat",
-			s3d: "Watch modules [1/7]..[7/7] run and create Desktop\\CleanRoom_Bundle_*.",
-			s4t: "Inspect Locally Here",
-			s4d: "Drag cleanroom_report.json into Tab 1 for instant 3D Voxel analysis (0 upload).",
-			srcTitle: "Transparency Inspector: CleanRoom_Collector.ps1",
-			srcHint:
-				'Click "View Full Source" to fetch and auto-audit the script for network commands.',
-			pbTitle: "Containment & Recovery Progress (saved in localStorage)",
-			btnResetPb: "Reset Checklist",
-			footerLeft: "CleanRoom X-Ray · Open Source (MIT) · 100% Client-Side",
-			toastDemo: "Loaded realistic synthetic Demo Scan!",
-			toastLoaded: "Report parsed locally (0 upload)!",
-			toastInvalid: "Invalid file — please drop a valid CleanRoom JSON report.",
-			toastNeedReport: "Load Demo Scan or drop cleanroom_report.json first.",
-			toastWaCopied: "Sanitized WhatsApp summary copied!",
-			toastExported: "Exported cleanroom_report_redacted.json locally!",
-			toastPbReset: "Recovery checklist reset.",
-			verdicts: { CLEAN: "CLEAN", REVIEW: "REVIEW", ALERT: "ALERT" },
-			noItems: "No suspicious findings reported in this module.",
-			modules: {
+		ar: {
+			dir: "rtl",
+			langBtn: "EN",
+			pageTitle: "CleanRoom — فحص آمن لحاسوب Windows بدون إنترنت",
+			offlinePill: "100% أوفلاين · خاص",
+			heroTitle: "افحص حاسوب Windows بأمان — بدون إنترنت نهائياً.",
+			heroSub:
+				"بدون كلمات سر، بدون كوكيز، بدون رفع أي ملف. كل شيء يبقى على جهازك فقط.",
+			step1Title: "حمّل أداة الفحص الأوفلاين",
+			step1Caption: "حزمة قراءة فقط لـ Windows · حجم 13 KB",
+			btnDownloadZip: "تحميل السكانر (ZIP)",
+			step1Line1: "فك الضغط عن المجلد.",
+			step1Line2: "شغّل وضع الطيران أو أطفئ Wi-Fi (اقطع الإنترنت).",
+			step1Line3a: "اضغط بالزر الأيمن على",
+			step1Line3b: "ثم اختر التشغيل كمسؤول (Run as administrator).",
+			viewSourceLink: "عرض الكود المصدري (.ps1 / .bat)",
+			step2Title: "اعرض تقريرك",
+			step2Caption: "يُفتح محلياً عبر FileReader · صفر بايت يُرسل",
+			dropPrefix: "اسحب ملف",
+			dropSuffix: "هنا أو اضغط للاختيار",
+			dropHint: "تجد الملف داخل Desktop\\CleanRoom_Bundle_* بعد انتهاء الفحص",
+			btnSample: "جرّب تقريراً تجريبياً",
+			step2Foot: "بدون تتبع. بدون أي اتصال خارجي.",
+			trust1: "يعمل في وضع الطيران",
+			trust2: "لا يقرأ كلمات السر أو الكوكيز",
+			trust3: "لا يشغّل أي ملف مفحوص",
+			dropAnywhere: "أفلت cleanroom_report.json لفتحه محلياً",
+			btnWhatsapp: "نسخ ملخص واتساب",
+			btnCopied: "تم النسخ!",
+			btnDownloadJson: "تحميل JSON منقّى",
+			btnLoadAnother: "فتح تقرير آخر",
+			privacyLabel: "إخفاء عند النسخ أو التحميل:",
+			chkHost: "اسم الجهاز",
+			chkUser: "اسم المستخدم",
+			chkIp: "العناوين المحلية",
+			checklistTitle: "قائمة خطة الاسترجاع",
+			checklistSub: "محفوظة على هذا الجهاز فقط",
+			btnResetChecklist: "إعادة الضبط",
+			footerNote: "CleanRoom · مفتوح المصدر (MIT) · يعمل 100% في متصفحك",
+			sourceModalTitle: "الكود المصدري للسكانر",
+			sourceModalSub: "راجع كل سطر قبل تشغيله على Windows.",
+			shaLabel: "بصمة SHA-256:",
+			netClean: "0 أوامر شبكة",
+			netCheck: "أوامر تحتاج مراجعة",
+			sampleTag: "تقرير تجريبي",
+			localTag: "تقرير محلي",
+			copyBtn: "نسخ",
+			copiedShort: "نُسخ",
+			verdicts: {
+				clean: "سليم",
+				review: "يحتاج مراجعة",
+				alert: "خطر مرتفع",
+			},
+			headlines: {
+				clean: "لم يُعثر على مؤشرات اختراق واضحة.",
+				review: "توجد بعض العناصر التي تستحق المراجعة.",
+				alert: "تم رصد مؤشرات خطر مرتفع. اضغط على البطاقات المميزة أدناه.",
+			},
+			pills: {
+				ok: "سليم",
+				warnOne: "تحذير واحد",
+				warnMany: "{n} تحذيرات",
+				critOne: "خطر واحد",
+				critMany: "{n} عناصر حرجة",
+			},
+			toasts: {
+				sample: "تم تحميل التقرير التجريبي (بيانات اصطناعية آمنة).",
+				loaded: "تم فتح التقرير محلياً. لم يُرفع أي شيء.",
+				invalid: "الرجاء اختيار ملف cleanroom_report.json صالح.",
+				waCopied: "تم نسخ ملخص واتساب المنقّى.",
+				exported: "تم تحميل ملف JSON المنقّى.",
+				resetDone: "تم تصفير قائمة الاسترجاع.",
+				pathCopied: "تم النسخ إلى الحافظة.",
+			},
+			categories: {
 				defender_audit: {
-					icon: "🛡️",
-					short: "Defender",
-					title: "🛡️ Defender Shield & Exclusions",
-				},
-				persistence: {
-					icon: "🧬",
-					short: "Persistence",
-					title: "🧬 Persistence Core",
+					title: "Windows Defender",
+					subtitle: "التهديدات والاستثناءات المضافة لمضاد الفيروسات",
 				},
 				suspicious_drops: {
-					icon: "📦",
-					short: "Drops",
-					title: "📦 Suspicious Drops & Hashes",
+					title: "ملفات مشبوهة",
+					subtitle: "ملفات غير موقّعة أو عالية الخطورة في مجلدات المستخدم",
 				},
-				network_snapshot: {
-					icon: "🌐",
-					short: "Network",
-					title: "🌐 Network Ports & Processes",
+				persistence: {
+					title: "التشغيل التلقائي والثبات",
+					subtitle: "مفاتيح Run والمهام المجدولة والخدمات",
 				},
 				browser_extensions: {
-					icon: "🧩",
-					short: "Extensions",
-					title: "🧩 Browser Extensions (Manifest)",
+					title: "إضافات المتصفح",
+					subtitle: "المعرّفات والصلاحيات الخطيرة فقط (بدون كوكيز)",
+				},
+				network_snapshot: {
+					title: "الشبكة وملف Hosts",
+					subtitle: "الاتصالات النشطة وتعديلات hosts",
 				},
 				power_timeline: {
-					icon: "🌙",
-					short: "Power/Sleep",
-					title: "🌙 Power / Sleep Timeline",
+					title: "سجل الطاقة والسكون",
+					subtitle: "أحداث الاستيقاظ غير المتوقعة (42, 1, 107, 506, 507)",
 				},
 			},
 		},
 	};
 
-	const PLAYBOOK_PHASES = [
+	/* 3-Stage Recovery Checklist — exactly 9 focused items (0/9 done) */
+	const CHECKLIST_STAGES = [
 		{
-			id: "urgent",
-			cls: "p-urgent",
-			ar: "المرحلة 1 · خلال ساعتين (العزل والحفظ)",
-			fr: "Phase 1 · Next 2 Hours (Quarantine & Preserve)",
+			id: "now",
+			en: "Now",
+			ar: "الآن",
 			items: [
 				{
-					id: "p1_1",
-					arT: "قطع الإنترنت فوراً",
-					arD: "دير Airplane Mode وطفي Wi-Fi باش تحبس أي تسريب أو تحكم عن بُعد.",
-					frT: "Enable Airplane Mode",
-					frD: "Cut Wi-Fi/Ethernet immediately to stop outbound exfiltration.",
+					id: "now_1",
+					enT: "Disconnect internet",
+					enD: "Turn on Airplane Mode or unplug Ethernet until review is done.",
+					arT: "اقطع الإنترنت فوراً",
+					arD: "شغّل وضع الطيران أو افصل الكابل حتى تنهي المراجعة.",
 				},
 				{
-					id: "p1_2",
-					arT: "ما تمسحش الأدلة قبل السكان",
-					arD: "احتفظ بمجلد CleanRoom_Bundle_* فوق USB نقي باش تبقى البصمات (SHA-256).",
-					frT: "Preserve Forensic Evidence",
-					frD: "Save CleanRoom_Bundle_* on a clean USB drive before wiping.",
+					id: "now_2",
+					enT: "Keep the scan folder on a clean USB",
+					enD: "Save CleanRoom_Bundle_* before deleting any files or resetting.",
+					arT: "احتفظ بمجلد الفحص على USB نقي",
+					arD: "احفظ CleanRoom_Bundle_* قبل حذف أي ملف أو فرمطة الجهاز.",
 				},
 				{
-					id: "p1_3",
-					arT: "استعمل هاتف نقي فقط",
-					arD: "جميع تبديل كلمات السر أو مراجعة الحسابات خاصها تدّار من جهاز آخر سليم 100%.",
-					frT: "Switch to a Clean Device",
-					frD: "Perform all password resets and account audits from a clean phone/PC.",
-				},
-				{
-					id: "p1_4",
-					arT: "وقف مزامنة المتصفح",
-					arD: "ما ديرش Sync للـ Profile القديم على حتى جهاز جديد قبل الفحص.",
-					frT: "Do NOT Sync Old Browser Profile",
-					frD: "Avoid pulling rogue extensions or tainted cookies onto clean devices.",
+					id: "now_3",
+					enT: "Use a separate clean device for accounts",
+					enD: "Do not change passwords or sign in from the flagged PC.",
+					arT: "استعمل جهازاً آخر سليماً لحساباتك",
+					arD: "لا تغيّر كلمات السر أو تسجّل الدخول من الحاسوب المشكوك فيه.",
 				},
 			],
 		},
 		{
-			id: "lock",
-			cls: "p-lock",
-			ar: "المرحلة 2 · خلال 24 ساعة (قفل الحسابات والمفاتيح)",
-			fr: "Phase 2 · Next 24 Hours (Identities, Sessions & Keys)",
+			id: "day",
+			en: "Within 24h",
+			ar: "خلال 24 ساعة",
 			items: [
 				{
-					id: "p2_1",
-					arT: "الإيميل الرئيسي + الاسترجاع",
-					arD: "بدّل كلمة السر، حيد الجلسات القديمة، راجع قواعد التحويل (Forwarding) وشغّل 2FA.",
-					frT: "Primary Email & Recovery",
-					frD: "Reset password, revoke sessions, inspect forwarding rules, enforce 2FA.",
+					id: "day_1",
+					enT: "Lock primary email & recovery",
+					enD: "Change password, log out all sessions, check forwarding rules, enable 2FA.",
+					arT: "أغلق الإيميل الرئيسي والاسترجاع",
+					arD: "غيّر كلمة السر، أنهِ الجلسات، راجع التحويل التلقائي، وفعّل 2FA.",
 				},
 				{
-					id: "p2_2",
-					arT: "Business Portfolios و System Users",
-					arD: "راجع المشرفين، التطبيقات المتصلة (Connected Apps)، Token APIs وفعّل 2FA للجميع.",
-					frT: "Business Portfolios & System Users",
-					frD: "Audit admins, connected apps, system tokens, and enforce mandatory 2FA.",
+					id: "day_2",
+					enT: "Rotate critical tokens & sessions",
+					enD: "Revoke API keys, cloud/ad-account tokens, and sign out all devices.",
+					arT: "جدّد المفاتيح والجلسات الحساسة",
+					arD: "ألغِ مفاتيح API وجلسات السحابة والحسابات الإعلانية على كل الأجهزة.",
 				},
 				{
-					id: "p2_3",
-					arT: "جلسات ومفاتيح Email Marketing",
-					arD: "بطّل الـ API keys القديمة، راجع الإرسالات الأخيرة وخرج من جميع الأجهزة.",
-					frT: "Email-Marketing Sessions & API Keys",
-					frD: "Revoke API keys, log out all sessions, inspect recent sends/webhooks.",
-				},
-				{
-					id: "p2_4",
-					arT: "جلسات Cloud / GitHub / Hosting",
-					arD: "دوّر المفاتيح (PATs, SSH, Cloud Tokens) وراجع الـ Audit Logs.",
-					frT: "Cloud & Code Sessions",
-					frD: "Rotate access tokens/SSH keys and check recent login/API audit logs.",
-				},
-				{
-					id: "p2_5",
-					arT: "حساب Admin ثاني احتياطي",
-					arD: "أضف Admin ثاني موثوق مع مفاتيح استرجاع محفوظة بعيداً عن الحاسوب المصاب.",
-					frT: "Second Admin Break-Glass",
-					frD: "Verify a trusted backup admin and offline recovery codes.",
+					id: "day_3",
+					enT: "Pause browser sync & audit extensions",
+					enD: "Remove high-risk extensions before syncing any profile to a new PC.",
+					arT: "أوقف مزامنة المتصفح وراجع الإضافات",
+					arD: "احذف الإضافات الخطيرة قبل مزامنة الحساب مع جهاز جديد.",
 				},
 			],
 		},
 		{
-			id: "rebuild",
-			cls: "p-rebuild",
-			ar: "المرحلة 3 · خلال 7 أيام (فرمطة نظيفة والانطلاق)",
-			fr: "Phase 3 · Next 7 Days (Clean Rebuild & Go-Live Gate)",
+			id: "week",
+			en: "This Week",
+			ar: "هذا الأسبوع",
 			items: [
 				{
-					id: "p3_1",
-					arT: "صنّع USB ISO رسمي من جهاز نقي",
-					arD: "حمّل Windows ISO الرسمي من Microsoft مباشرة فقط (بدون نسخ معدّلة).",
-					frT: "Official USB ISO Wipe",
-					frD: "Create Windows install media on a clean PC; wipe and reinstall partitions.",
+					id: "week_1",
+					enT: "Clean Windows reinstall via official USB",
+					enD: "Build official Microsoft install media on a clean PC and wipe partitions.",
+					arT: "إعادة تثبيت Windows نظيف عبر USB رسمي",
+					arD: "أنشئ وسائط التثبيت من موقع Microsoft على جهاز سليم وامسح الأقسام.",
 				},
 				{
-					id: "p3_2",
-					arT: "تثبيت نظيف بلا استعادة Profile",
-					arD: "استعمل Password Manager موثوق وإضافات متصفح أساسية فقط.",
-					frT: "Zero Profile Sync Rebuild",
-					frD: "Start fresh; reinstall only essential verified software and extensions.",
+					id: "week_2",
+					enT: "Check bank & billing statements",
+					enD: "Dispute any unauthorized charges and confirm card limits.",
+					arT: "راجع كشوفات البنك والفواتير",
+					arD: "اعترض على أي معاملات غير معروفة وتأكد من حدود البطاقة.",
 				},
 				{
-					id: "p3_3",
-					arT: "اعتراضات البنك / الإعلانات",
-					arD: "قدّم Disputes لأي عمليات غير مصرح بها وراجع حدود البطاقة.",
-					frT: "Bank & Ad Disputes",
-					frD: "File disputes and monitor card/billing statements closely.",
-				},
-				{
-					id: "p3_4",
-					arT: "فحص CleanRoom X-Ray أخير",
-					arD: "عاود شغّل السكانر الأوفلاين على الويندوز الجديد وتأكد من نتيجة CLEAN.",
-					frT: "Final Go-Live CleanRoom Gate",
-					frD: "Re-run the offline collector on the fresh OS and confirm CLEAN status.",
-				},
-				{
-					id: "p3_5",
-					arT: "مراقبة أسبوعية خفيفة",
-					arD: "دوز Scan سريع بعد 7 أيام وتأكد ما كاين حتى Exclusion غريبة فـ Defender.",
-					frT: "Day-7 Verification Check",
-					frD: "Recheck Defender exclusions and startup entries 7 days after rebuild.",
+					id: "week_3",
+					enT: "Re-run CleanRoom to confirm All Clear",
+					enD: "Run the offline scanner again on the rebuilt PC and verify 0 exclusions.",
+					arT: "أعد تشغيل CleanRoom للتأكد من سلامة الجهاز",
+					arD: "شغّل الفحص الأوفلاين على النظام الجديد وتأكد من عدم وجود استثناءات.",
 				},
 			],
 		},
 	];
 
-	// Runtime State
-	let lang = "ar";
+	/* State */
+	let lang = safeGet(STORAGE_LANG) === "ar" ? "ar" : "en";
+	let theme = safeGet(STORAGE_THEME) === "dark" ? "dark" : "light";
 	let currentReport = null;
-	let currentSourceLabel = "IDLE";
-	let selectedModule = "defender_audit";
-	let sourceLoaded = false;
-	let sourceVisible = false;
+	let currentSourceKind = "sample"; // "sample" | "local"
+	let currentFileName = "";
+	let selectedCategory = null;
+	let sourceCache = { ps1: null, bat: null };
+	let activeSourceTab = "ps1";
 	let toastTimer = null;
+	let waResetTimer = null;
+	let dragDepth = 0;
 
-	// Helpers
-	function esc(str) {
-		return String(str === null || str === undefined ? "" : str)
+	/* Safe storage helpers */
+	function safeGet(key) {
+		try {
+			return localStorage.getItem(key);
+		} catch (e) {
+			return null;
+		}
+	}
+
+	function safeSet(key, val) {
+		try {
+			localStorage.setItem(key, val);
+		} catch (e) {}
+	}
+
+	/* Strict HTML escaper — EVERY dynamic string must pass through esc() or textContent */
+	function esc(val) {
+		return String(val === null || val === undefined ? "" : val)
 			.replace(/&/g, "&amp;")
 			.replace(/</g, "&lt;")
 			.replace(/>/g, "&gt;")
@@ -359,68 +760,88 @@
 		}, 2600);
 	}
 
-	function redactString(s) {
-		if (typeof s !== "string") return s;
-		let out = s;
-		out = out.replace(
-			/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-			"[REDACTED:JWT]",
-		);
-		out = out.replace(
-			/\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/gi,
-			"[REDACTED:BEARER]",
-		);
-		out = out.replace(
-			/\bgh[pousr]_[A-Za-z0-9_]{20,}\b/gi,
-			"[REDACTED:GH_TOKEN]",
-		);
-		out = out.replace(/\bsk-[A-Za-z0-9_-]{20,}\b/g, "[REDACTED:SK_KEY]");
-		out = out.replace(/\bAIza[0-9A-Za-z_-]{30,}\b/g, "[REDACTED:G_API_KEY]");
-		out = out.replace(
-			/\b(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*["']?[^\s"',;]{6,}/gi,
-			"$1=[REDACTED]",
-		);
-		return out;
+	function copyText(text, onDone) {
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard
+				.writeText(text)
+				.then(function () {
+					if (onDone) onDone();
+				})
+				.catch(function () {
+					fallbackCopy(text);
+					if (onDone) onDone();
+				});
+		} else {
+			fallbackCopy(text);
+			if (onDone) onDone();
+		}
 	}
 
-	function isLocalOrPrivateIp(ip) {
+	function fallbackCopy(text) {
+		const ta = document.createElement("textarea");
+		ta.value = text;
+		ta.setAttribute("readonly", "");
+		ta.style.position = "fixed";
+		ta.style.opacity = "0";
+		ta.style.top = "-9999px";
+		document.body.appendChild(ta);
+		ta.select();
+		try {
+			document.execCommand("copy");
+		} catch (e) {}
+		document.body.removeChild(ta);
+	}
+
+	/* Redaction helpers (identical security model to v1) */
+	function redactSecrets(s) {
+		if (typeof s !== "string") return s;
+		return s
+			.replace(
+				/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+				"[REDACTED:JWT]",
+			)
+			.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/gi, "[REDACTED:BEARER]")
+			.replace(/\bgh[pousr]_[A-Za-z0-9_]{20,}\b/gi, "[REDACTED:GH_TOKEN]")
+			.replace(/\bsk-[A-Za-z0-9_-]{20,}\b/g, "[REDACTED:SK_KEY]")
+			.replace(/\bAIza[0-9A-Za-z_-]{30,}\b/g, "[REDACTED:G_API_KEY]")
+			.replace(
+				/\b(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*["']?[^\s"',;]{6,}/gi,
+				"$1=[REDACTED]",
+			);
+	}
+
+	function isLocalIp(ip) {
 		if (typeof ip !== "string") return false;
 		return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|192\.0\.2\.|0\.0\.0\.0|::1|fe80:)/i.test(
 			ip.trim(),
 		);
 	}
 
-	function buildRedactedClone(report) {
+	function buildRedactedReport(report) {
 		const stripHost = document.getElementById("chk-strip-host").checked;
 		const stripUser = document.getElementById("chk-strip-user").checked;
 		const stripIp = document.getElementById("chk-strip-ip").checked;
+		const sys = (report && report.modules && report.modules.system_info) || {};
+		const rawHost = typeof sys.hostname === "string" ? sys.hostname : "";
+		const rawUser = typeof sys.username === "string" ? sys.username : "";
 
-		const rawHost =
-			report && report.modules && report.modules.system_info
-				? report.modules.system_info.hostname
-				: "";
-		const rawUser =
-			report && report.modules && report.modules.system_info
-				? report.modules.system_info.username
-				: "";
-
-		function walk(val, keyName) {
+		function walk(val, key) {
 			if (val === null || val === undefined) return val;
 			if (typeof val === "string") {
-				let s = redactString(val);
-				if (stripHost && keyName === "hostname") return "[HOST-REDACTED]";
-				if (stripUser && keyName === "username") return "[USER-REDACTED]";
-				if (stripHost && rawHost && rawHost.length > 2)
+				let s = redactSecrets(val);
+				if (stripHost && key === "hostname") return "[HOST-REDACTED]";
+				if (stripUser && key === "username") return "[USER-REDACTED]";
+				if (stripHost && rawHost.length > 2)
 					s = s.split(rawHost).join("[HOST-REDACTED]");
-				if (stripUser && rawUser && rawUser.length > 2)
+				if (stripUser && rawUser.length > 2)
 					s = s.split(rawUser).join("[USER-REDACTED]");
-				if (stripIp && keyName === "local_ip") return "[LOCAL-IP]";
-				if (stripIp && isLocalOrPrivateIp(s)) return "[LOCAL-IP]";
+				if (stripIp && key === "local_ip") return "[LOCAL-IP]";
+				if (stripIp && isLocalIp(s)) return "[LOCAL-IP]";
 				return s;
 			}
 			if (Array.isArray(val))
 				return val.map(function (it) {
-					return walk(it, keyName);
+					return walk(it, key);
 				});
 			if (typeof val === "object") {
 				const out = {};
@@ -431,270 +852,390 @@
 			}
 			return val;
 		}
-
 		return walk(report, "");
 	}
 
-	function normalizeState(st) {
+	/* Level & count helpers */
+	function normalizeLevel(st) {
 		if (st === "alert" || st === "review" || st === "clean") return st;
-		return "idle";
+		return "clean";
 	}
 
-	function getModuleCountBadge(report, key) {
-		if (!report || !report.modules || !report.modules[key]) return "—";
-		const m = report.modules[key];
-		switch (key) {
-			case "defender_audit":
-				return "T:" + (m.threat_count || 0) + " E:" + (m.exclusion_count || 0);
-			case "persistence":
-				return String(m.suspicious_count || 0) + " flag";
-			case "suspicious_drops":
-				return String(m.flagged_count || 0) + " file";
-			case "network_snapshot":
-				return (
-					"L:" + (m.listening_count || 0) + " O:" + (m.outbound_count || 0)
-				);
-			case "browser_extensions":
-				return String(m.total_count || 0) + " ext";
-			case "power_timeline":
-				return String(m.off_hours_wakes || 0) + " 🌙";
-			default:
-				return "—";
+	function getHostsOverrides(report) {
+		const p = report && report.modules && report.modules.persistence;
+		return p && Array.isArray(p.hosts_overrides) ? p.hosts_overrides : [];
+	}
+
+	function formatPill(level, count) {
+		const p = I18N[lang].pills;
+		if (level === "clean") return p.ok;
+		if (level === "alert") {
+			if (count === 1) return p.critOne;
+			if (count > 1) return p.critMany.replace("{n}", String(count));
+			return I18N[lang].verdicts.alert;
 		}
+		if (count === 1) return p.warnOne;
+		if (count > 1) return p.warnMany.replace("{n}", String(count));
+		return I18N[lang].verdicts.review;
 	}
 
-	// Initialize 3D Voxel Engine
-	const voxelEngine = window.CleanRoomVoxelEngine.createEngine({
-		pixCanvas: document.getElementById("voxel-pix"),
-		hudCanvas: document.getElementById("voxel-hud"),
-		onSelect: function (key) {
-			selectedModule = key;
-			renderSubsystems();
-			renderInspector();
-		},
-	});
+	function getCategoryMetrics(report, key) {
+		const mods = (report && report.modules) || {};
+		const m = mods[key] || {};
+		const rawLevel = normalizeLevel(m.status);
+		const isAr = lang === "ar";
 
-	// Build 20-segment risk gauge track
-	const riskTrack = document.getElementById("risk-track");
-	for (let i = 0; i < 20; i++) {
-		const seg = document.createElement("div");
-		seg.className = "risk-seg";
-		riskTrack.appendChild(seg);
+		if (key === "defender_audit") {
+			const threats = Number(
+				m.threat_count || (m.threats && m.threats.length) || 0,
+			);
+			const excl = Number(m.exclusion_count || 0);
+			const pillCount = threats > 0 ? threats : excl;
+			const level = threats > 0 ? "alert" : excl > 0 ? "review" : rawLevel;
+			const summary =
+				threats === 0 && excl === 0
+					? isAr
+						? "لا توجد تهديدات أو استثناءات"
+						: "No threats or exclusions found"
+					: isAr
+						? threats + " تهديد · " + excl + " استثناءات"
+						: threats +
+							(threats === 1 ? " threat" : " threats") +
+							" · " +
+							excl +
+							(excl === 1 ? " exclusion" : " exclusions");
+			return {
+				level: level,
+				pill: formatPill(level, pillCount),
+				summary: summary,
+			};
+		}
+
+		if (key === "suspicious_drops") {
+			const high = Number(m.high_risk_cnt || 0);
+			const flagged = Number(
+				m.flagged_count || (m.items && m.items.length) || 0,
+			);
+			const pillCount = high > 0 ? high : flagged;
+			const level = high > 0 ? "alert" : flagged > 0 ? "review" : rawLevel;
+			const summary =
+				flagged === 0
+					? isAr
+						? "لا توجد ملفات مشبوهة"
+						: "No flagged files in user folders"
+					: isAr
+						? high + " عالي الخطورة · " + flagged + " ملف مرصود"
+						: high + " high risk · " + flagged + " flagged";
+			return {
+				level: level,
+				pill: formatPill(level, pillCount),
+				summary: summary,
+			};
+		}
+
+		if (key === "persistence") {
+			const flags = Number(m.suspicious_count || 0);
+			const level = rawLevel;
+			const summary =
+				flags === 0
+					? isAr
+						? "لا توجد عناصر تشغيل مشبوهة"
+						: "No suspicious startup entries"
+					: isAr
+						? flags + " عناصر تشغيل مشبوهة"
+						: flags +
+							(flags === 1
+								? " flagged startup entry"
+								: " flagged startup entries");
+			return { level: level, pill: formatPill(level, flags), summary: summary };
+		}
+
+		if (key === "browser_extensions") {
+			const high = Number(m.high_risk_count || 0);
+			const total = Number(m.total_count || (m.items && m.items.length) || 0);
+			const level = high > 0 ? "alert" : rawLevel;
+			const summary =
+				high === 0
+					? isAr
+						? total + " إضافات مفحوصة بدون صلاحيات خطيرة"
+						: total + " checked · no high-risk permissions"
+					: isAr
+						? high + " إضافة بصلاحيات عالية من أصل " + total
+						: high + " high-risk of " + total + " checked";
+			return { level: level, pill: formatPill(level, high), summary: summary };
+		}
+
+		if (key === "network_snapshot") {
+			const netFlags = Number(m.suspicious_count || 0);
+			const hosts = getHostsOverrides(report);
+			const totalFlags = netFlags + hosts.length;
+			const outCount = Number(
+				m.outbound_count || (m.outbound && m.outbound.length) || 0,
+			);
+			const level = totalFlags > 0 ? "alert" : rawLevel;
+			const summary =
+				totalFlags === 0
+					? isAr
+						? outCount + " اتصالات نشطة · hosts سليم"
+						: outCount + " outbound · default hosts file"
+					: isAr
+						? netFlags + " اتصال مشبوه · " + hosts.length + " تعديل hosts"
+						: netFlags +
+							" flagged socket" +
+							(netFlags === 1 ? "" : "s") +
+							" · " +
+							hosts.length +
+							" hosts edit" +
+							(hosts.length === 1 ? "" : "s");
+			return {
+				level: level,
+				pill: formatPill(level, totalFlags),
+				summary: summary,
+			};
+		}
+
+		/* power_timeline */
+		const wakes = Number(m.off_hours_wakes || 0);
+		const days = Number(m.window_days || 30);
+		const level = wakes > 0 ? "review" : rawLevel;
+		const summary =
+			wakes === 0
+				? isAr
+					? "لا توجد أحداث استيقاظ ليلية غير متوقعة"
+					: "No unexpected night wakes"
+				: isAr
+					? wakes + " استيقاظ ليلي خلال " + days + " يوماً"
+					: wakes + " night wakes in last " + days + " days";
+		return { level: level, pill: formatPill(level, wakes), summary: summary };
+	}
+
+	/* Theme & Language */
+	function applyTheme() {
+		document.documentElement.setAttribute("data-theme", theme);
+		document.getElementById("icon-moon").hidden = theme === "dark";
+		document.getElementById("icon-sun").hidden = theme !== "dark";
 	}
 
 	function applyI18n() {
 		const t = I18N[lang];
 		document.documentElement.lang = lang;
 		document.documentElement.dir = t.dir;
-		document.getElementById("btn-lang").textContent = t.langToggle;
+		document.title = t.pageTitle;
+		document.getElementById("btn-lang-label").textContent = t.langBtn;
 
 		document.querySelectorAll("[data-i18n]").forEach(function (el) {
 			const k = el.getAttribute("data-i18n");
-			if (t[k] !== undefined) el.textContent = t[k];
+			if (typeof t[k] === "string") el.textContent = t[k];
 		});
 
-		const toggleSrcBtn = document.getElementById("btn-toggle-source");
-		toggleSrcBtn.textContent = sourceVisible ? t.btnHideSrc : t.btnShowSrc;
-
-		syncVoxelEngine();
-		renderScoreCard();
-		renderSubsystems();
-		renderInspector();
-		renderPlaybook();
-	}
-
-	function syncVoxelEngine() {
-		const t = I18N[lang];
-		const nextStates = {};
-		const nextCounts = {};
-		const nextLabels = {};
-		Object.keys(t.modules).forEach(function (k) {
-			nextLabels[k] = t.modules[k].short;
-			if (currentReport && currentReport.modules && currentReport.modules[k]) {
-				nextStates[k] = normalizeState(currentReport.modules[k].status);
-				nextCounts[k] = getModuleCountBadge(currentReport, k);
-			} else {
-				nextStates[k] = "idle";
-				nextCounts[k] = "—";
-			}
-		});
-		voxelEngine.updateData(nextStates, nextCounts, nextLabels);
-		voxelEngine.setSelected(selectedModule);
-	}
-
-	function renderScoreCard() {
-		const t = I18N[lang];
-		const srcPill = document.getElementById("loaded-source-pill");
-		srcPill.textContent = currentSourceLabel;
-		srcPill.className =
-			"chip " + (currentReport ? "chip-clean" : "chip-neutral");
-
-		const numEl = document.getElementById("risk-score-num");
-		const badgeEl = document.getElementById("verdict-badge");
-		const segs = riskTrack.querySelectorAll(".risk-seg");
-
-		if (!currentReport) {
-			numEl.textContent = "--";
-			numEl.style.color = "var(--text)";
-			badgeEl.textContent = "WAITING";
-			badgeEl.className = "verdict-badge verdict-idle";
-			segs.forEach(function (s) {
-				s.className = "risk-seg";
-			});
-			document.getElementById("meta-host").textContent = "HOST: —";
-			document.getElementById("meta-os").textContent = "OS: —";
-			document.getElementById("meta-ts").textContent = "UTC: —";
-			return;
+		if (currentReport) {
+			renderReport();
 		}
-
-		const score = Math.max(
-			0,
-			Math.min(100, Number(currentReport.risk_score || 0)),
-		);
-		const verdict = String(
-			currentReport.verdict ||
-				(score >= 55 ? "ALERT" : score >= 20 ? "REVIEW" : "CLEAN"),
-		).toUpperCase();
-		const vCls =
-			verdict === "ALERT" ? "alert" : verdict === "REVIEW" ? "review" : "clean";
-
-		numEl.textContent = score + "/100";
-		numEl.style.color =
-			vCls === "alert"
-				? "var(--crimson)"
-				: vCls === "review"
-					? "var(--amber)"
-					: "var(--emerald)";
-		badgeEl.textContent = t.verdicts[verdict] || verdict;
-		badgeEl.className = "verdict-badge verdict-" + vCls;
-
-		const activeSegs = Math.round((score / 100) * segs.length);
-		segs.forEach(function (s, idx) {
-			if (idx < activeSegs) s.className = "risk-seg on-" + vCls;
-			else s.className = "risk-seg";
-		});
-
-		const sys =
-			(currentReport.modules && currentReport.modules.system_info) || {};
-		document.getElementById("meta-host").textContent =
-			"HOST: " + (sys.hostname || "—");
-		document.getElementById("meta-os").textContent =
-			"OS: " +
-			(sys.os_build ? "Win Build " + sys.os_build : sys.os_name || "—");
-		document.getElementById("meta-ts").textContent =
-			"UTC: " +
-			(currentReport.generated_at
-				? String(currentReport.generated_at).slice(0, 16).replace("T", " ")
-				: "—");
+		renderChecklist();
 	}
 
-	function renderSubsystems() {
+	/* Render Report View */
+	function renderReport() {
 		const t = I18N[lang];
-		const strip = document.getElementById("subsystem-strip");
-		strip.innerHTML = "";
-		Object.keys(t.modules).forEach(function (key) {
-			const m = t.modules[key];
-			const st =
-				currentReport && currentReport.modules && currentReport.modules[key]
-					? normalizeState(currentReport.modules[key].status)
-					: "idle";
+		const r = currentReport;
+		if (!r) return;
+
+		document.getElementById("view-landing").hidden = true;
+		document.getElementById("view-report").hidden = false;
+
+		const score = Math.max(0, Math.min(100, Number(r.risk_score || 0)));
+		const rawVerdict = String(
+			r.verdict || (score >= 55 ? "ALERT" : score >= 20 ? "REVIEW" : "CLEAN"),
+		).toLowerCase();
+		const level =
+			rawVerdict === "alert"
+				? "alert"
+				: rawVerdict === "review"
+					? "review"
+					: "clean";
+
+		const banner = document.getElementById("verdict-banner");
+		banner.setAttribute("data-level", level);
+
+		const badge = document.getElementById("verdict-badge");
+		badge.setAttribute("data-level", level);
+		badge.textContent = t.verdicts[level];
+
+		document.getElementById("verdict-score").textContent = score + " / 100";
+		document.getElementById("source-tag").textContent =
+			currentSourceKind === "sample"
+				? t.sampleTag
+				: currentFileName
+					? t.localTag + " · " + currentFileName.slice(0, 28)
+					: t.localTag;
+		document.getElementById("verdict-headline").textContent =
+			t.headlines[level];
+
+		const sys = (r.modules && r.modules.system_info) || {};
+		const ts = r.generated_at
+			? String(r.generated_at).slice(0, 16).replace("T", " ") + " UTC"
+			: "—";
+		const host = sys.hostname || "REDACTED";
+		const osLabel = sys.os_build
+			? "Windows Build " + sys.os_build
+			: sys.os_name || "Windows";
+		document.getElementById("verdict-meta").textContent =
+			host + " · " + osLabel + " · " + ts;
+
+		renderStatusGrid();
+		renderDetailPanel();
+	}
+
+	function renderStatusGrid() {
+		const t = I18N[lang];
+		const grid = document.getElementById("status-grid");
+		grid.innerHTML = "";
+
+		CARD_ORDER.forEach(function (key) {
+			const meta = t.categories[key];
+			const info = getCategoryMetrics(currentReport, key);
 			const btn = document.createElement("button");
 			btn.type = "button";
-			btn.className = "sub-tile" + (selectedModule === key ? " active" : "");
-			btn.setAttribute("data-state", st);
+			btn.className =
+				"cat-card" + (selectedCategory === key ? " selected" : "");
+			btn.setAttribute("data-level", info.level);
+			btn.setAttribute(
+				"aria-pressed",
+				selectedCategory === key ? "true" : "false",
+			);
+			btn.setAttribute("data-category", key);
 			btn.innerHTML =
-				'<div class="sub-top"><span>' +
-				esc(m.icon + " " + m.short) +
+				'<div class="cat-top">' +
+				'<span class="cat-icon" aria-hidden="true">' +
+				ICONS[key] +
 				"</span>" +
-				'<span class="chip chip-' +
-				(st === "idle" ? "neutral" : st) +
+				'<span class="status-pill" data-level="' +
+				esc(info.level) +
 				'">' +
-				esc(st.toUpperCase()) +
-				"</span></div>" +
-				'<div class="sub-meta">' +
-				esc(getModuleCountBadge(currentReport, key)) +
+				esc(info.pill) +
+				"</span>" +
+				"</div>" +
+				"<div>" +
+				'<h3 class="cat-title">' +
+				esc(meta.title) +
+				"</h3>" +
+				'<p class="cat-summary">' +
+				esc(info.summary) +
+				"</p>" +
 				"</div>";
+
 			btn.addEventListener("click", function () {
-				selectedModule = key;
-				voxelEngine.setSelected(key);
-				renderSubsystems();
-				renderInspector();
+				selectedCategory = selectedCategory === key ? null : key;
+				renderStatusGrid();
+				renderDetailPanel();
+				if (selectedCategory) {
+					const panel = document.getElementById("detail-panel");
+					panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+				}
 			});
-			strip.appendChild(btn);
+			grid.appendChild(btn);
 		});
 	}
 
-	function renderItem(lvl, title, badgeText, details) {
-		const lines = details
-			.filter(Boolean)
-			.map(function (d) {
-				return '<span class="finding-code">' + esc(d) + "</span>";
-			})
-			.join("");
-		return (
-			'<div class="finding-item lvl-' +
-			esc(lvl) +
-			'">' +
-			'<div class="finding-head"><span>' +
-			esc(title) +
+	function buildFindingRow(opts) {
+		const t = I18N[lang];
+		const level = normalizeLevel(opts.level);
+		let html =
+			'<div class="finding-row">' +
+			'<div class="finding-row-top">' +
+			'<div class="finding-title-group">' +
+			'<span class="sev-dot" data-level="' +
+			esc(level) +
+			'" aria-hidden="true"></span>' +
+			'<span class="finding-title">' +
+			esc(opts.title) +
 			"</span>" +
-			(badgeText
-				? '<span class="chip chip-' +
-					esc(lvl) +
-					'">' +
-					esc(badgeText) +
-					"</span>"
-				: "") +
-			"</div>" +
-			lines +
-			"</div>"
+			"</div>";
+
+		if (opts.badge) {
+			html +=
+				'<span class="status-pill" data-level="' +
+				esc(level) +
+				'">' +
+				esc(opts.badge) +
+				"</span>";
+		}
+		html += "</div>";
+
+		if (opts.desc) {
+			html += '<p class="finding-desc">' + esc(opts.desc) + "</p>";
+		}
+
+		(opts.tech || []).filter(Boolean).forEach(function (val) {
+			html +=
+				'<div class="tech-line">' +
+				"<code>" +
+				esc(val) +
+				"</code>" +
+				'<button type="button" class="mini-copy-btn" data-copy="' +
+				esc(val) +
+				'">' +
+				esc(t.copyBtn) +
+				"</button>" +
+				"</div>";
+		});
+
+		html += "</div>";
+		return html;
+	}
+
+	function buildSection(title, count, bodyHtml) {
+		return (
+			'<div><h3 class="finding-section-title"><span>' +
+			esc(title) +
+			"</span><span>" +
+			esc(count) +
+			'</span></h3><div class="finding-list">' +
+			bodyHtml +
+			"</div></div>"
 		);
 	}
 
-	function renderInspector() {
-		const t = I18N[lang];
-		const modMeta = t.modules[selectedModule] || t.modules.defender_audit;
-		const titleEl = document.getElementById("inspector-title");
-		const chipEl = document.getElementById("inspector-chip");
-		const bodyEl = document.getElementById("inspector-body");
-
-		titleEl.textContent = modMeta.title;
-
-		if (
-			!currentReport ||
-			!currentReport.modules ||
-			!currentReport.modules[selectedModule]
-		) {
-			chipEl.textContent = "IDLE";
-			chipEl.className = "chip chip-neutral";
-			bodyEl.innerHTML =
-				'<div class="detail-empty">' + esc(t.emptyInspector) + "</div>";
+	function renderDetailPanel() {
+		const panel = document.getElementById("detail-panel");
+		if (!selectedCategory || !currentReport || !currentReport.modules) {
+			panel.hidden = true;
 			return;
 		}
 
-		const mod = currentReport.modules[selectedModule];
-		const st = normalizeState(mod.status);
-		chipEl.textContent = st.toUpperCase();
-		chipEl.className = "chip chip-" + (st === "idle" ? "neutral" : st);
+		const key = selectedCategory;
+		const t = I18N[lang];
+		const isAr = lang === "ar";
+		const catMeta = t.categories[key];
+		const info = getCategoryMetrics(currentReport, key);
+		const m = currentReport.modules[key] || {};
+
+		document.getElementById("detail-icon").innerHTML = ICONS[key];
+		document.getElementById("detail-title").textContent = catMeta.title;
+		document.getElementById("detail-subtitle").textContent = catMeta.subtitle;
+		const pill = document.getElementById("detail-pill");
+		pill.textContent = info.pill;
+		pill.setAttribute("data-level", info.level);
 
 		let html = "";
 
-		if (selectedModule === "defender_audit") {
-			const ex = mod.exclusions || {};
+		if (key === "defender_audit") {
+			const threats = Array.isArray(m.threats) ? m.threats : [];
+			const ex = m.exclusions || {};
 			const exAll = []
 				.concat(
 					(ex.paths || []).map(function (v) {
-						return { k: "PATH", v: v };
+						return { k: isAr ? "مسار" : "Path", v: v };
 					}),
 				)
 				.concat(
 					(ex.processes || []).map(function (v) {
-						return { k: "PROC", v: v };
+						return { k: isAr ? "عملية" : "Process", v: v };
 					}),
 				)
 				.concat(
 					(ex.extensions || []).map(function (v) {
-						return { k: "EXT", v: v };
+						return { k: isAr ? "امتداد" : "Extension", v: v };
 					}),
 				)
 				.concat(
@@ -703,491 +1244,422 @@
 					}),
 				);
 
-			html +=
-				'<div class="finding-group"><h4><span>EXCLUSIONS</span><span>' +
-				exAll.length +
-				"</span></h4>";
-			if (exAll.length === 0) {
-				html += renderItem("clean", "No Defender exclusions found", "OK", []);
-			} else {
-				exAll.forEach(function (it) {
-					html += renderItem("alert", it.v, it.k, [
-						"Excluded from real-time antivirus scanning",
-					]);
-				});
-			}
-			html += "</div>";
+			const tRows =
+				threats.length === 0
+					? '<div class="empty-state">' +
+						esc(isAr ? "لم يتم تسجيل تهديدات." : "No threats recorded.") +
+						"</div>"
+					: threats
+							.map(function (th) {
+								const lvl = th.is_active || th.did_execute ? "alert" : "review";
+								const desc = isAr
+									? "نشط: " +
+										(th.is_active ? "نعم" : "لا") +
+										" · تم تشغيله: " +
+										(th.did_execute ? "نعم" : "لا")
+									: "Active: " +
+										(th.is_active ? "Yes" : "No") +
+										" · Executed: " +
+										(th.did_execute ? "Yes" : "No");
+								return buildFindingRow({
+									level: lvl,
+									title: th.name || th.threat_id || "Threat",
+									badge: "Sev " + (th.severity_id || "?"),
+									desc: desc,
+									tech: (th.resources || []).slice(0, 3),
+								});
+							})
+							.join("");
+			html += buildSection(
+				isAr ? "التهديدات المرصودة" : "Detected threats",
+				threats.length,
+				tRows,
+			);
 
-			const threats = mod.threats || [];
-			html +=
-				'<div class="finding-group"><h4><span>THREATS</span><span>' +
-				threats.length +
-				"</span></h4>";
-			if (threats.length === 0) {
-				html += renderItem("clean", "No threat records", "OK", []);
-			} else {
-				threats.forEach(function (th) {
-					html += renderItem(
-						th.is_active || th.did_execute ? "alert" : "review",
-						th.name || th.threat_id,
-						"SEV " + (th.severity_id || "?"),
-						[
-							"Active: " + th.is_active + " | Executed: " + th.did_execute,
-							(th.resources || []).join(" , "),
-						],
-					);
-				});
-			}
-			html += "</div>";
-		} else if (selectedModule === "persistence") {
-			const runs = mod.run_keys || [];
-			const tasks = mod.scheduled_tasks || [];
-			const svcs = mod.auto_services || [];
-			const hosts = mod.hosts_overrides || [];
-			const startups = mod.startup_items || [];
+			const eRows =
+				exAll.length === 0
+					? '<div class="empty-state">' +
+						esc(
+							isAr
+								? "لا توجد استثناءات مضافة في Defender."
+								: "No Defender exclusions found.",
+						) +
+						"</div>"
+					: exAll
+							.map(function (it) {
+								return buildFindingRow({
+									level: "alert",
+									title: it.k,
+									badge: isAr ? "استثناء" : "Excluded",
+									desc: isAr
+										? "مستثنى من الفحص الفوري لمضاد الفيروسات."
+										: "Skipped by real-time antivirus scanning.",
+									tech: [it.v],
+								});
+							})
+							.join("");
+			html += buildSection(
+				isAr ? "استثناءات مضاد الفيروسات" : "Antivirus exclusions",
+				exAll.length,
+				eRows,
+			);
+		} else if (key === "suspicious_drops") {
+			const items = Array.isArray(m.items) ? m.items : [];
+			const rows =
+				items.length === 0
+					? '<div class="empty-state">' +
+						esc(
+							isAr ? "لم يتم رصد ملفات مشبوهة." : "No suspicious files found.",
+						) +
+						"</div>"
+					: items
+							.map(function (d) {
+								const lvl =
+									d.risk === "high"
+										? "alert"
+										: d.risk === "medium"
+											? "review"
+											: "clean";
+								const desc =
+									(d.location || "") +
+									" · " +
+									(d.size_kb || 0) +
+									" KB · " +
+									(d.modified_at || "");
+								const tech = [d.path];
+								if (d.sha256) tech.push("SHA-256: " + d.sha256);
+								return buildFindingRow({
+									level: lvl,
+									title: d.name || "Unknown file",
+									badge: d.sig_status || String(d.risk || "").toUpperCase(),
+									desc: desc,
+									tech: tech,
+								});
+							})
+							.join("");
+			html += buildSection(
+				(isAr ? "ملفات مرصودة (من أصل " : "Flagged files (of ") +
+					(m.files_checked || 0) +
+					(isAr ? ")" : " checked)"),
+				items.length,
+				rows,
+			);
+		} else if (key === "persistence") {
+			const runs = Array.isArray(m.run_keys) ? m.run_keys : [];
+			const startups = Array.isArray(m.startup_items) ? m.startup_items : [];
+			const tasks = Array.isArray(m.scheduled_tasks) ? m.scheduled_tasks : [];
+			const svcs = Array.isArray(m.auto_services) ? m.auto_services : [];
 
-			html +=
-				'<div class="finding-group"><h4><span>HOSTS OVERRIDES</span><span>' +
-				hosts.length +
-				"</span></h4>";
-			if (hosts.length === 0)
-				html += renderItem("clean", "Default hosts file", "OK", []);
-			else
-				hosts.forEach(function (h) {
-					html += renderItem("alert", h, "HOSTS", []);
-				});
-			html += "</div>";
-
-			html +=
-				'<div class="finding-group"><h4><span>RUN KEYS &amp; STARTUP</span><span>' +
-				(runs.length + startups.length) +
-				"</span></h4>";
-			runs.forEach(function (r) {
-				html += renderItem(
-					r.suspicious ? "alert" : "clean",
-					r.name,
-					r.suspicious ? "SUSP" : "RUN",
-					[r.hive, r.command],
-				);
-			});
-			startups.forEach(function (s) {
-				html += renderItem("review", s.name, "STARTUP", [
-					s.path,
-					s.modified_at,
-				]);
-			});
-			html += "</div>";
-
-			html +=
-				'<div class="finding-group"><h4><span>TASKS &amp; SERVICES</span><span>' +
-				(tasks.length + svcs.length) +
-				"</span></h4>";
-			tasks.forEach(function (tk) {
-				html += renderItem(
-					tk.suspicious ? "alert" : "clean",
-					tk.name,
-					tk.suspicious ? "TASK!" : "TASK",
-					[tk.path + " (" + tk.state + ")", tk.action],
-				);
-			});
-			svcs.forEach(function (sv) {
-				html += renderItem(
-					sv.suspicious ? "alert" : "clean",
-					sv.display || sv.name,
-					sv.suspicious ? "SVC!" : "SVC",
-					[sv.path],
-				);
-			});
-			html += "</div>";
-		} else if (selectedModule === "suspicious_drops") {
-			const items = mod.items || [];
-			html +=
-				'<div class="finding-group"><h4><span>CHECKED: ' +
-				(mod.files_checked || 0) +
-				"</span><span>FLAGGED: " +
-				items.length +
-				"</span></h4>";
-			if (items.length === 0) {
-				html += renderItem("clean", t.noItems, "OK", []);
-			} else {
-				items.forEach(function (d) {
-					const lvl =
-						d.risk === "high"
-							? "alert"
-							: d.risk === "medium"
-								? "review"
-								: "clean";
-					html += renderItem(
-						lvl,
-						d.name,
-						d.sig_status || d.risk.toUpperCase(),
-						[
-							d.location + " · " + d.size_kb + " KB · " + d.modified_at,
-							d.path,
-							d.sha256 ? "SHA-256: " + d.sha256 : "",
-						],
-					);
-				});
-			}
-			html += "</div>";
-		} else if (selectedModule === "network_snapshot") {
-			const out = mod.outbound || [];
-			const lst = mod.listening || [];
-
-			html +=
-				'<div class="finding-group"><h4><span>OUTBOUND TCP</span><span>' +
-				out.length +
-				"</span></h4>";
-			if (out.length === 0)
-				html += renderItem(
-					"clean",
-					"No external outbound connections",
-					"OK",
-					[],
-				);
-			else
-				out.forEach(function (c) {
-					html += renderItem(
-						c.suspicious ? "alert" : "clean",
-						c.process + " → " + c.remote_ip + ":" + c.remote_port,
-						c.suspicious ? "SUSP" : "OUT",
-						[
-							"PID " + c.pid + " · Local " + c.local_ip + ":" + c.local_port,
-							c.path,
-						],
-					);
-				});
-			html += "</div>";
-
-			html +=
-				'<div class="finding-group"><h4><span>LISTENING PORTS</span><span>' +
-				lst.length +
-				"</span></h4>";
-			lst.forEach(function (c) {
-				html += renderItem(
-					c.suspicious ? "alert" : "clean",
-					c.process + " :" + c.local_port,
-					c.suspicious ? "SUSP" : "LISTEN",
-					["PID " + c.pid + " · Bind " + c.local_ip, c.path],
-				);
-			});
-			html += "</div>";
-		} else if (selectedModule === "browser_extensions") {
-			const exts = mod.items || [];
-			html +=
-				'<div class="finding-group"><h4><span>MANIFEST AUDIT</span><span>' +
-				exts.length +
-				"</span></h4>";
-			if (exts.length === 0) {
-				html += renderItem("clean", t.noItems, "OK", []);
-			} else {
-				exts.forEach(function (e) {
-					const lvl =
-						e.risk === "high"
-							? "alert"
-							: e.risk === "medium"
-								? "review"
-								: "clean";
-					html += renderItem(
-						lvl,
-						e.name,
-						e.browser + " · " + e.risk.toUpperCase(),
-						[
-							"v" + e.version + " · ID: " + e.id + " (" + e.profile + ")",
-							(e.high_risk_permissions || []).length > 0
-								? "Risky perms: " + e.high_risk_permissions.join(", ")
-								: "No high-risk permissions declared",
-						],
-					);
-				});
-			}
-			html += "</div>";
-		} else if (selectedModule === "power_timeline") {
-			const evs = mod.events || [];
-			html +=
-				'<div class="finding-group"><h4><span>LAST ' +
-				(mod.window_days || 30) +
-				" DAYS</span><span>NIGHT WAKES: " +
-				(mod.off_hours_wakes || 0) +
-				"</span></h4>";
-			if (evs.length === 0) {
-				html += renderItem("clean", t.noItems, "OK", []);
-			} else {
-				evs.forEach(function (ev) {
-					html += renderItem(
-						ev.off_hours ? "review" : "clean",
-						"ID " + ev.event_id + " · " + ev.event_type,
-						ev.off_hours ? "00-06h" : "DAY",
-						[ev.time_utc + " (" + ev.provider + ")", ev.summary],
-					);
-				});
-			}
-			html += "</div>";
-		}
-
-		bodyEl.innerHTML = html;
-	}
-
-	function loadReportObject(obj, label) {
-		if (!obj || typeof obj !== "object" || !obj.modules) {
-			showToast(I18N[lang].toastInvalid);
-			return false;
-		}
-		currentReport = obj;
-		currentSourceLabel = label;
-
-		// Auto-select first ALERT module for immediate visual impact
-		const order = [
-			"defender_audit",
-			"persistence",
-			"suspicious_drops",
-			"network_snapshot",
-			"browser_extensions",
-			"power_timeline",
-		];
-		const firstAlert = order.find(function (k) {
-			return obj.modules[k] && obj.modules[k].status === "alert";
-		});
-		if (firstAlert) selectedModule = firstAlert;
-
-		syncVoxelEngine();
-		renderScoreCard();
-		renderSubsystems();
-		renderInspector();
-		return true;
-	}
-
-	// WhatsApp Summary Formatter
-	function copyWhatsAppSummary() {
-		const t = I18N[lang];
-		if (!currentReport) {
-			showToast(t.toastNeedReport);
-			return;
-		}
-		const clean = buildRedactedClone(currentReport);
-		const sc = clean.summary_counts || {};
-		const mods = clean.modules || {};
-		const sys = mods.system_info || {};
-		const drops = (
-			(mods.suspicious_drops && mods.suspicious_drops.items) ||
-			[]
-		).slice(0, 3);
-		const lines =
-			lang === "ar"
-				? [
-						"🧊 *CleanRoom X-Ray Report (Sanitized)*",
-						"• النتيجة: *" + clean.risk_score + "/100 [" + clean.verdict + "]*",
-						"• الجهاز: " +
-							(sys.hostname || "REDACTED") +
-							" | Build " +
-							(sys.os_build || "—"),
-						"• Defender Threats: " +
-							(sc.defender_threats || 0) +
-							" | Exclusions: " +
-							(sc.defender_exclusions || 0),
-						"• Suspicious Drops (High): " + (sc.suspicious_drops_high || 0),
-						"• Persistence Flags: " + (sc.persistence_flags || 0),
-						"• Network Flags: " + (sc.network_flags || 0),
-						"• High-Risk Extensions: " + (sc.high_risk_extensions || 0),
-						"• Off-Hours Wakes (00-06h): " + (sc.off_hours_wakes || 0),
-					]
-				: [
-						"🧊 *CleanRoom X-Ray Report (Sanitized)*",
-						"• Score: *" + clean.risk_score + "/100 [" + clean.verdict + "]*",
-						"• Host: " +
-							(sys.hostname || "REDACTED") +
-							" | Build " +
-							(sys.os_build || "—"),
-						"• Defender Threats: " +
-							(sc.defender_threats || 0) +
-							" | Exclusions: " +
-							(sc.defender_exclusions || 0),
-						"• Suspicious Drops (High): " + (sc.suspicious_drops_high || 0),
-						"• Persistence Flags: " + (sc.persistence_flags || 0),
-						"• Network Flags: " + (sc.network_flags || 0),
-						"• High-Risk Extensions: " + (sc.high_risk_extensions || 0),
-						"• Off-Hours Wakes (00-06h): " + (sc.off_hours_wakes || 0),
-					];
-
-		if (drops.length > 0) {
-			lines.push("• Top Drops:");
-			drops.forEach(function (d) {
-				lines.push(
-					"  - " +
-						d.name +
-						" [" +
-						d.sig_status +
-						"] " +
-						(d.sha256 ? d.sha256.slice(0, 12) + "…" : ""),
-				);
-			});
-		}
-		lines.push("• Viewer: https://selibrah.github.io/cleanroom-xray/");
-
-		const text = lines.join("\n");
-		if (navigator.clipboard && navigator.clipboard.writeText) {
-			navigator.clipboard
-				.writeText(text)
-				.then(function () {
-					showToast(t.toastWaCopied);
+			const rRows = runs
+				.map(function (r) {
+					return buildFindingRow({
+						level: r.suspicious ? "alert" : "clean",
+						title: r.name,
+						badge: r.suspicious
+							? isAr
+								? "مشبوه"
+								: "Flagged"
+							: isAr
+								? "عادي"
+								: "Run key",
+						desc: r.hive || "",
+						tech: [r.command],
+					});
 				})
-				.catch(function () {
-					fallbackCopy(text);
-					showToast(t.toastWaCopied);
-				});
-		} else {
-			fallbackCopy(text);
-			showToast(t.toastWaCopied);
-		}
-	}
+				.concat(
+					startups.map(function (s) {
+						return buildFindingRow({
+							level: "review",
+							title: s.name,
+							badge: isAr ? "بدء التشغيل" : "Startup",
+							desc: s.modified_at || "",
+							tech: [s.path],
+						});
+					}),
+				)
+				.join("");
+			html += buildSection(
+				isAr ? "مفاتيح Run ومجلد بدء التشغيل" : "Run keys & startup folder",
+				runs.length + startups.length,
+				rRows ||
+					'<div class="empty-state">' +
+						esc(isAr ? "لا توجد عناصر." : "No startup entries.") +
+						"</div>",
+			);
 
-	function fallbackCopy(text) {
-		const ta = document.createElement("textarea");
-		ta.value = text;
-		ta.style.position = "fixed";
-		ta.style.opacity = "0";
-		document.body.appendChild(ta);
-		ta.select();
-		try {
-			document.execCommand("copy");
-		} catch (e) {}
-		document.body.removeChild(ta);
-	}
+			const tRows = tasks
+				.map(function (tk) {
+					return buildFindingRow({
+						level: tk.suspicious ? "alert" : "clean",
+						title: tk.name,
+						badge: tk.suspicious
+							? isAr
+								? "مهمة مشبوهة"
+								: "Flagged task"
+							: isAr
+								? "مهمة"
+								: "Task",
+						desc: (tk.path || "") + " (" + (tk.state || "") + ")",
+						tech: [tk.action],
+					});
+				})
+				.concat(
+					svcs.map(function (sv) {
+						return buildFindingRow({
+							level: sv.suspicious ? "alert" : "clean",
+							title: sv.display || sv.name,
+							badge: sv.suspicious
+								? isAr
+									? "خدمة مشبوهة"
+									: "Flagged svc"
+								: isAr
+									? "خدمة"
+									: "Service",
+							desc: sv.state || "",
+							tech: [sv.path],
+						});
+					}),
+				)
+				.join("");
+			html += buildSection(
+				isAr ? "المهام المجدولة والخدمات" : "Scheduled tasks & services",
+				tasks.length + svcs.length,
+				tRows ||
+					'<div class="empty-state">' +
+						esc(
+							isAr
+								? "لا توجد مهام أو خدمات مضافة."
+								: "No third-party tasks or services.",
+						) +
+						"</div>",
+			);
+		} else if (key === "browser_extensions") {
+			const exts = Array.isArray(m.items) ? m.items : [];
+			const rows =
+				exts.length === 0
+					? '<div class="empty-state">' +
+						esc(isAr ? "لا توجد إضافات مرصودة." : "No extensions reported.") +
+						"</div>"
+					: exts
+							.map(function (e) {
+								const lvl =
+									e.risk === "high"
+										? "alert"
+										: e.risk === "medium"
+											? "review"
+											: "clean";
+								const perms = Array.isArray(e.high_risk_permissions)
+									? e.high_risk_permissions
+									: [];
+								const desc =
+									(e.browser || "Browser") +
+									" · v" +
+									(e.version || "?") +
+									" · " +
+									(perms.length > 0
+										? (isAr ? "صلاحيات عالية: " : "High-risk permissions: ") +
+											perms.join(", ")
+										: isAr
+											? "لا توجد صلاحيات خطيرة"
+											: "No high-risk permissions");
+								return buildFindingRow({
+									level: lvl,
+									title: e.name || e.id,
+									badge:
+										e.risk === "high"
+											? isAr
+												? "عالية"
+												: "High"
+											: e.risk === "medium"
+												? isAr
+													? "متوسطة"
+													: "Medium"
+												: isAr
+													? "منخفضة"
+													: "Low",
+									desc: desc,
+									tech: [e.id],
+								});
+							})
+							.join("");
+			html += buildSection(
+				isAr ? "الإضافات المثبّتة" : "Installed extensions",
+				exts.length,
+				rows,
+			);
+		} else if (key === "network_snapshot") {
+			const hosts = getHostsOverrides(currentReport);
+			const hRows =
+				hosts.length === 0
+					? '<div class="empty-state">' +
+						esc(
+							isAr
+								? "ملف hosts في وضعه الافتراضي."
+								: "Default hosts file (clean).",
+						) +
+						"</div>"
+					: hosts
+							.map(function (h) {
+								return buildFindingRow({
+									level: "alert",
+									title: isAr
+										? "إدخال مخصص في ملف hosts"
+										: "Modified hosts entry",
+									badge: "hosts",
+									desc: isAr
+										? "قد يعيد توجيه المواقع نحو عنوان مختلف."
+										: "Can redirect websites to a different IP address.",
+									tech: [h],
+								});
+							})
+							.join("");
+			html += buildSection(
+				isAr ? "تعديلات ملف hosts" : "Hosts file entries",
+				hosts.length,
+				hRows,
+			);
 
-	function exportRedactedJson() {
-		const t = I18N[lang];
-		if (!currentReport) {
-			showToast(t.toastNeedReport);
-			return;
-		}
-		const clean = buildRedactedClone(currentReport);
-		const blob = new Blob([JSON.stringify(clean, null, 2)], {
-			type: "application/json;charset=utf-8",
-		});
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement("a");
-		a.href = url;
-		a.download = "cleanroom_report_redacted.json";
-		document.body.appendChild(a);
-		a.click();
-		document.body.removeChild(a);
-		setTimeout(function () {
-			URL.revokeObjectURL(url);
-		}, 1000);
-		showToast(t.toastExported);
-	}
+			const out = Array.isArray(m.outbound) ? m.outbound : [];
+			const lst = Array.isArray(m.listening) ? m.listening : [];
 
-	// Collector Transparency Loader + Live SHA-256 + Offline Audit
-	async function loadCollectorSource(showPre) {
-		const metaEl = document.getElementById("source-meta");
-		const preEl = document.getElementById("source-code-pre");
-		const auditPill = document.getElementById("source-audit-pill");
-		const shaEl = document.getElementById("collector-sha-short");
+			const oRows =
+				out.length === 0
+					? '<div class="empty-state">' +
+						esc(
+							isAr
+								? "لا توجد اتصالات خارجية."
+								: "No active outbound connections.",
+						) +
+						"</div>"
+					: out
+							.map(function (c) {
+								return buildFindingRow({
+									level: c.suspicious ? "alert" : "clean",
+									title:
+										(c.process || "process") +
+										" → " +
+										c.remote_ip +
+										":" +
+										c.remote_port,
+									badge: c.suspicious
+										? isAr
+											? "مشبوه"
+											: "Flagged"
+										: isAr
+											? "صادر"
+											: "Outbound",
+									desc:
+										"PID " +
+										c.pid +
+										" · Local " +
+										c.local_ip +
+										":" +
+										c.local_port,
+									tech: [c.path],
+								});
+							})
+							.join("");
+			html += buildSection(
+				isAr ? "الاتصالات الصادرة" : "Outbound connections",
+				out.length,
+				oRows,
+			);
 
-		if (!sourceLoaded) {
-			try {
-				const res = await fetch("./collector/CleanRoom_Collector.ps1", {
-					cache: "no-store",
-				});
-				if (!res.ok) throw new Error("HTTP " + res.status);
-				const txt = await res.text();
-				const lineCount = txt.split(/\r?\n/).length;
-
-				// Live client-side check for network cmdlets
-				const netRegex =
-					/\b(Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|System\.Net\.Http|HttpClient|TcpClient|Start-BitsTransfer|Send-MailMessage|Resolve-DnsName|curl|wget)\b/gi;
-				const hits = txt.match(netRegex) || [];
-
-				if (window.crypto && window.crypto.subtle) {
-					const buf = new TextEncoder().encode(txt);
-					const digest = await window.crypto.subtle.digest("SHA-256", buf);
-					const hex = Array.from(new Uint8Array(digest))
-						.map(function (b) {
-							return b.toString(16).padStart(2, "0");
-						})
-						.join("");
-					shaEl.textContent = "SHA-256 " + hex.slice(0, 12) + "…";
-					metaEl.textContent =
-						"Lines: " +
-						lineCount +
-						" · Network cmdlets detected: " +
-						hits.length +
-						" · SHA-256: " +
-						hex;
-				} else {
-					shaEl.textContent = lineCount + " LINES";
-					metaEl.textContent =
-						"Lines: " +
-						lineCount +
-						" · Network cmdlets detected: " +
-						hits.length;
-				}
-
-				auditPill.textContent =
-					hits.length === 0
-						? "PASS · 0 NETWORK CMDS"
-						: "CHECK · " + hits.length + " HITS";
-				auditPill.style.color =
-					hits.length === 0 ? "var(--emerald)" : "var(--crimson)";
-				preEl.textContent = txt;
-				sourceLoaded = true;
-			} catch (err) {
-				metaEl.textContent =
-					"Unable to fetch collector source: " + String(err.message || err);
-				auditPill.textContent = "FETCH ERROR";
+			if (lst.length > 0) {
+				const lRows = lst
+					.map(function (c) {
+						return buildFindingRow({
+							level: c.suspicious ? "alert" : "clean",
+							title: (c.process || "process") + " :" + c.local_port,
+							badge: c.suspicious
+								? isAr
+									? "مشبوه"
+									: "Flagged"
+								: isAr
+									? "استماع"
+									: "Listening",
+							desc: "PID " + c.pid + " · Bind " + c.local_ip,
+							tech: [c.path],
+						});
+					})
+					.join("");
+				html += buildSection(
+					isAr ? "المنافذ المفتوحة (Listening)" : "Listening ports",
+					lst.length,
+					lRows,
+				);
 			}
+		} else if (key === "power_timeline") {
+			const evs = Array.isArray(m.events) ? m.events : [];
+			const rows =
+				evs.length === 0
+					? '<div class="empty-state">' +
+						esc(
+							isAr
+								? "لا توجد أحداث طاقة مسجّلة."
+								: "No sleep/wake events recorded.",
+						) +
+						"</div>"
+					: evs
+							.map(function (ev) {
+								return buildFindingRow({
+									level: ev.off_hours ? "review" : "clean",
+									title: "Event " + ev.event_id + " — " + (ev.event_type || ""),
+									badge: ev.off_hours
+										? isAr
+											? "ليلي 00–06"
+											: "Night 00–06h"
+										: isAr
+											? "عادي"
+											: "Day",
+									desc: (ev.time_utc || "") + " · " + (ev.summary || ""),
+									tech: ev.provider ? [ev.provider] : [],
+								});
+							})
+							.join("");
+			html += buildSection(
+				(isAr ? "آخر " : "Last ") +
+					(m.window_days || 30) +
+					(isAr ? " يوماً" : " days"),
+				evs.length,
+				rows,
+			);
 		}
 
-		if (showPre !== undefined) {
-			sourceVisible = showPre;
-			preEl.style.display = sourceVisible ? "block" : "none";
-			document.getElementById("btn-toggle-source").textContent = sourceVisible
-				? I18N[lang].btnHideSrc
-				: I18N[lang].btnShowSrc;
-		}
+		document.getElementById("detail-body").innerHTML = html;
+		panel.hidden = false;
 	}
 
-	// Recovery Playbook (localStorage)
-	function getPlaybookState() {
+	/* Recovery Checklist */
+	function getChecklistState() {
 		try {
-			const raw = localStorage.getItem(PLAYBOOK_STORAGE_KEY);
-			return raw ? JSON.parse(raw) : {};
+			const raw = safeGet(STORAGE_CHECKLIST);
+			const parsed = raw ? JSON.parse(raw) : {};
+			return parsed && typeof parsed === "object" ? parsed : {};
 		} catch (e) {
 			return {};
 		}
 	}
 
-	function savePlaybookState(state) {
-		try {
-			localStorage.setItem(PLAYBOOK_STORAGE_KEY, JSON.stringify(state));
-		} catch (e) {}
-	}
-
-	function renderPlaybook() {
-		const wrap = document.getElementById("playbook-phases");
-		const state = getPlaybookState();
+	function renderChecklist() {
+		const wrap = document.getElementById("checklist-stages");
+		const state = getChecklistState();
 		wrap.innerHTML = "";
 		let total = 0;
 		let done = 0;
 
-		PLAYBOOK_PHASES.forEach(function (ph) {
-			const card = document.createElement("div");
-			card.className = "panel phase-card " + ph.cls;
+		CHECKLIST_STAGES.forEach(function (stage) {
+			const col = document.createElement("div");
+			col.className = "stage-col";
 
-			const head = document.createElement("div");
-			head.className = "panel-head";
-			head.innerHTML =
-				'<h3 class="panel-title">' +
-				esc(lang === "ar" ? ph.ar : ph.fr) +
-				"</h3>";
-			card.appendChild(head);
+			const h = document.createElement("h3");
+			h.className = "stage-col-title";
+			h.textContent = lang === "ar" ? stage.ar : stage.en;
+			col.appendChild(h);
 
-			const list = document.createElement("div");
-			list.className = "check-list";
-
-			ph.items.forEach(function (item) {
+			stage.items.forEach(function (item) {
 				total++;
-				const checked = !!state[item.id];
+				const checked = Boolean(state[item.id]);
 				if (checked) done++;
 
 				const lbl = document.createElement("label");
@@ -1197,101 +1669,49 @@
 				cb.type = "checkbox";
 				cb.checked = checked;
 				cb.addEventListener("change", function () {
-					const st = getPlaybookState();
-					st[item.id] = cb.checked;
-					savePlaybookState(st);
-					renderPlaybook();
+					const next = getChecklistState();
+					next[item.id] = cb.checked;
+					safeSet(STORAGE_CHECKLIST, JSON.stringify(next));
+					renderChecklist();
 				});
 
-				const txt = document.createElement("div");
-				txt.className = "check-text";
-				txt.innerHTML =
-					"<strong>" +
-					esc(lang === "ar" ? item.arT : item.frT) +
-					"</strong>" +
-					"<span>" +
-					esc(lang === "ar" ? item.arD : item.frD) +
-					"</span>";
+				const box = document.createElement("div");
+				const ti = document.createElement("span");
+				ti.className = "check-item-title";
+				ti.textContent = lang === "ar" ? item.arT : item.enT;
+				const de = document.createElement("span");
+				de.className = "check-item-desc";
+				de.textContent = lang === "ar" ? item.arD : item.enD;
+				box.appendChild(ti);
+				box.appendChild(de);
 
 				lbl.appendChild(cb);
-				lbl.appendChild(txt);
-				list.appendChild(lbl);
+				lbl.appendChild(box);
+				col.appendChild(lbl);
 			});
 
-			card.appendChild(list);
-			wrap.appendChild(card);
+			wrap.appendChild(col);
 		});
 
 		const pct = total === 0 ? 0 : Math.round((done / total) * 100);
-		document.getElementById("pb-stats").textContent =
-			done + " / " + total + " (" + pct + "%)";
-		document.getElementById("pb-progress-fill").style.width = pct + "%";
+		document.getElementById("checklist-count").textContent = done + "/" + total;
+		document.getElementById("checklist-fill").style.width = pct + "%";
 	}
 
-	// Event Wiring
-	document.getElementById("btn-lang").addEventListener("click", function () {
-		lang = lang === "ar" ? "fr" : "ar";
-		applyI18n();
-	});
-
-	document.querySelectorAll(".tab-btn").forEach(function (btn) {
-		btn.addEventListener("click", function () {
-			const target = btn.getAttribute("data-tab");
-			document.querySelectorAll(".tab-btn").forEach(function (b) {
-				const active = b.getAttribute("data-tab") === target;
-				b.classList.toggle("active", active);
-				b.setAttribute("aria-selected", active ? "true" : "false");
-			});
-			document.querySelectorAll(".tab-panel").forEach(function (p) {
-				p.classList.toggle("active", p.id === "panel-" + target);
-			});
-			if (target === "xray") voxelEngine.resize();
-			if (target === "collector" && !sourceLoaded) loadCollectorSource(false);
-		});
-	});
-
-	document.querySelectorAll(".cam-btn").forEach(function (btn) {
-		btn.addEventListener("click", function () {
-			const mode = btn.getAttribute("data-cam");
-			document.querySelectorAll(".cam-btn").forEach(function (b) {
-				b.classList.toggle("active", b === btn);
-			});
-			voxelEngine.setCamera(mode);
-		});
-	});
-
-	document
-		.getElementById("explode-slider")
-		.addEventListener("input", function (e) {
-			voxelEngine.setExplode(Number(e.target.value) / 100);
-		});
-
-	// Demo Scan loader
-	document
-		.getElementById("btn-demo")
-		.addEventListener("click", async function () {
-			try {
-				const res = await fetch("./demo_report.json", { cache: "no-store" });
-				if (!res.ok) throw new Error("HTTP " + res.status);
-				const data = await res.json();
-				if (loadReportObject(data, "DEMO SCAN")) {
-					showToast(I18N[lang].toastDemo);
-				}
-			} catch (err) {
-				showToast("Demo load error: " + String(err.message || err));
-			}
-		});
-
-	document
-		.getElementById("btn-whatsapp")
-		.addEventListener("click", copyWhatsAppSummary);
-	document
-		.getElementById("btn-export")
-		.addEventListener("click", exportRedactedJson);
-
-	// Drag & Drop FileReader
-	const dropzone = document.getElementById("dropzone");
-	const fileInput = document.getElementById("file-input");
+	/* Load Report */
+	function loadReport(obj, kind, fileName) {
+		if (!obj || typeof obj !== "object" || !obj.modules) {
+			showToast(I18N[lang].toasts.invalid);
+			return false;
+		}
+		currentReport = obj;
+		currentSourceKind = kind;
+		currentFileName = fileName || "";
+		selectedCategory = null; // keep initial verdict view ultra-calm and scannable in 5 seconds
+		renderReport();
+		window.scrollTo({ top: 0, behavior: "smooth" });
+		return true;
+	}
 
 	function handleFile(file) {
 		if (!file) return;
@@ -1299,15 +1719,274 @@
 		reader.onload = function (ev) {
 			try {
 				const parsed = JSON.parse(String(ev.target.result || ""));
-				if (loadReportObject(parsed, "LOCAL: " + file.name.slice(0, 20))) {
-					showToast(I18N[lang].toastLoaded);
+				if (loadReport(parsed, "local", file.name)) {
+					showToast(I18N[lang].toasts.loaded);
 				}
 			} catch (e) {
-				showToast(I18N[lang].toastInvalid);
+				showToast(I18N[lang].toasts.invalid);
 			}
 		};
 		reader.readAsText(file, "utf-8");
 	}
+
+	/* 1-Click WhatsApp Summary */
+	function copyWhatsAppSummary() {
+		if (!currentReport) return;
+		const t = I18N[lang];
+		const clean = buildRedactedReport(currentReport);
+		const sc = clean.summary_counts || {};
+		const sys = (clean.modules && clean.modules.system_info) || {};
+		const hosts = getHostsOverrides(clean);
+		const score = Math.max(0, Math.min(100, Number(clean.risk_score || 0)));
+		const verdict = String(
+			clean.verdict ||
+				(score >= 55 ? "ALERT" : score >= 20 ? "REVIEW" : "CLEAN"),
+		).toUpperCase();
+		const drops = (
+			(clean.modules &&
+				clean.modules.suspicious_drops &&
+				clean.modules.suspicious_drops.items) ||
+			[]
+		).slice(0, 3);
+
+		const lines =
+			lang === "ar"
+				? [
+						"CleanRoom — ملخص الفحص (منقّى)",
+						"النتيجة: " + score + "/100 (" + verdict + ")",
+						"الجهاز: " +
+							(sys.hostname || "REDACTED") +
+							" | Build " +
+							(sys.os_build || "—"),
+						"Defender: " +
+							(sc.defender_threats || 0) +
+							" تهديد | " +
+							(sc.defender_exclusions || 0) +
+							" استثناءات",
+						"ملفات مشبوهة (عالية): " + (sc.suspicious_drops_high || 0),
+						"التشغيل التلقائي: " + (sc.persistence_flags || 0),
+						"إضافات خطيرة: " + (sc.high_risk_extensions || 0),
+						"الشبكة و Hosts: " + (sc.network_flags || 0) + " / " + hosts.length,
+						"استيقاظ ليلي: " + (sc.off_hours_wakes || 0),
+					]
+				: [
+						"CleanRoom — Scan Summary (Redacted)",
+						"Verdict: " + score + "/100 (" + verdict + ")",
+						"Host: " +
+							(sys.hostname || "REDACTED") +
+							" | Build " +
+							(sys.os_build || "—"),
+						"Defender: " +
+							(sc.defender_threats || 0) +
+							" threats | " +
+							(sc.defender_exclusions || 0) +
+							" exclusions",
+						"Suspicious Files (High): " + (sc.suspicious_drops_high || 0),
+						"Startup Flags: " + (sc.persistence_flags || 0),
+						"High-Risk Extensions: " + (sc.high_risk_extensions || 0),
+						"Network / Hosts: " +
+							(sc.network_flags || 0) +
+							" / " +
+							hosts.length,
+						"Night Wakes: " + (sc.off_hours_wakes || 0),
+					];
+
+		if (drops.length > 0) {
+			lines.push(lang === "ar" ? "أبرز الملفات:" : "Top Files:");
+			drops.forEach(function (d) {
+				lines.push(
+					"- " +
+						(d.name || "file") +
+						" [" +
+						(d.sig_status || "unknown") +
+						"] " +
+						(d.sha256 ? d.sha256.slice(0, 12) + "…" : ""),
+				);
+			});
+		}
+
+		copyText(lines.join("\n"), function () {
+			const lbl = document.getElementById("btn-whatsapp-label");
+			lbl.textContent = t.btnCopied;
+			clearTimeout(waResetTimer);
+			waResetTimer = setTimeout(function () {
+				lbl.textContent = I18N[lang].btnWhatsapp;
+			}, 2000);
+			showToast(t.toasts.waCopied);
+		});
+	}
+
+	/* 1-Click Clean JSON Download */
+	function downloadCleanJson() {
+		if (!currentReport) return;
+		const clean = buildRedactedReport(currentReport);
+		const blob = new Blob([JSON.stringify(clean, null, 2)], {
+			type: "application/json;charset=utf-8",
+		});
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement("a");
+		a.href = url;
+		a.download = "cleanroom_report_clean.json";
+		document.body.appendChild(a);
+		a.click();
+		document.body.removeChild(a);
+		setTimeout(function () {
+			URL.revokeObjectURL(url);
+		}, 1000);
+		showToast(I18N[lang].toasts.exported);
+	}
+
+	/* Source Transparency Modal (local relative files only) */
+	async function openSourceModal(which) {
+		const modal = document.getElementById("source-modal");
+		modal.hidden = false;
+		activeSourceTab = which || activeSourceTab || "ps1";
+		await renderSourceTab(activeSourceTab);
+	}
+
+	async function renderSourceTab(which) {
+		activeSourceTab = which;
+		document.querySelectorAll(".file-tab").forEach(function (tab) {
+			const isActive = tab.getAttribute("data-src") === which;
+			tab.classList.toggle("active", isActive);
+			tab.setAttribute("aria-selected", isActive ? "true" : "false");
+		});
+
+		const pre = document.getElementById("source-pre");
+		const pill = document.getElementById("source-verify-pill");
+		const hashRow = document.getElementById("source-hash-row");
+		const shaVal = document.getElementById("source-sha-val");
+
+		if (!sourceCache[which]) {
+			pre.textContent = "Loading...";
+			pill.hidden = true;
+			hashRow.hidden = true;
+			const target =
+				which === "ps1"
+					? "./collector/CleanRoom_Collector.ps1"
+					: "./collector/RUN_CLEANROOM.bat";
+			try {
+				const res = await fetch(target, { cache: "no-store" });
+				if (!res.ok) throw new Error("HTTP " + res.status);
+				const txt = await res.text();
+				const netHits = (
+					txt.match(
+						/\b(Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|System\.Net\.Http|HttpClient|TcpClient|Start-BitsTransfer|Send-MailMessage|Resolve-DnsName|curl|wget)\b/gi,
+					) || []
+				).length;
+				let hex = "";
+				if (window.crypto && window.crypto.subtle) {
+					const buf = new TextEncoder().encode(txt);
+					const digest = await window.crypto.subtle.digest("SHA-256", buf);
+					hex = Array.from(new Uint8Array(digest))
+						.map(function (b) {
+							return b.toString(16).padStart(2, "0");
+						})
+						.join("");
+				}
+				sourceCache[which] = { text: txt, netHits: netHits, sha256: hex };
+			} catch (err) {
+				pre.textContent =
+					"Unable to preview inline from this origin. Use the download links below.";
+				return;
+			}
+		}
+
+		const data = sourceCache[which];
+		pre.textContent = data.text;
+		pill.hidden = false;
+		if (data.netHits === 0) {
+			pill.setAttribute("data-level", "clean");
+			pill.textContent = I18N[lang].netClean;
+		} else {
+			pill.setAttribute("data-level", "alert");
+			pill.textContent = data.netHits + " " + I18N[lang].netCheck;
+		}
+		if (data.sha256) {
+			hashRow.hidden = false;
+			shaVal.textContent = data.sha256;
+		} else {
+			hashRow.hidden = true;
+		}
+	}
+
+	function closeSourceModal() {
+		document.getElementById("source-modal").hidden = true;
+	}
+
+	/* Event Wiring */
+	document.getElementById("btn-theme").addEventListener("click", function () {
+		theme = theme === "light" ? "dark" : "light";
+		safeSet(STORAGE_THEME, theme);
+		applyTheme();
+	});
+
+	document.getElementById("btn-lang").addEventListener("click", function () {
+		lang = lang === "en" ? "ar" : "en";
+		safeSet(STORAGE_LANG, lang);
+		applyI18n();
+	});
+
+	document.getElementById("brand-home").addEventListener("click", function (e) {
+		if (!document.getElementById("view-report").hidden) {
+			e.preventDefault();
+			currentReport = null;
+			selectedCategory = null;
+			document.getElementById("view-report").hidden = true;
+			document.getElementById("view-landing").hidden = false;
+			window.scrollTo({ top: 0, behavior: "smooth" });
+		}
+	});
+
+	document.getElementById("btn-sample").addEventListener("click", function () {
+		loadReport(SAMPLE_REPORT, "sample", "");
+		showToast(I18N[lang].toasts.sample);
+	});
+
+	document
+		.getElementById("btn-load-another")
+		.addEventListener("click", function () {
+			currentReport = null;
+			selectedCategory = null;
+			document.getElementById("view-report").hidden = true;
+			document.getElementById("view-landing").hidden = false;
+			window.scrollTo({ top: 0, behavior: "smooth" });
+		});
+
+	document
+		.getElementById("btn-whatsapp")
+		.addEventListener("click", copyWhatsAppSummary);
+	document
+		.getElementById("btn-download-json")
+		.addEventListener("click", downloadCleanJson);
+	document
+		.getElementById("btn-close-detail")
+		.addEventListener("click", function () {
+			selectedCategory = null;
+			renderStatusGrid();
+			renderDetailPanel();
+		});
+
+	/* Delegated copy button handler inside detail panel (zero inline JS) */
+	document
+		.getElementById("detail-body")
+		.addEventListener("click", function (e) {
+			const btn = e.target.closest("[data-copy]");
+			if (!btn) return;
+			const val = btn.getAttribute("data-copy");
+			copyText(val, function () {
+				const prev = btn.textContent;
+				btn.textContent = I18N[lang].copiedShort;
+				setTimeout(function () {
+					btn.textContent = prev;
+				}, 1400);
+				showToast(I18N[lang].toasts.pathCopied);
+			});
+		});
+
+	/* Dropzone & File Input */
+	const dropzone = document.getElementById("dropzone");
+	const fileInput = document.getElementById("file-input");
 
 	dropzone.addEventListener("click", function () {
 		fileInput.click();
@@ -1331,26 +2010,94 @@
 	});
 	dropzone.addEventListener("drop", function (e) {
 		e.preventDefault();
+		e.stopPropagation();
 		dropzone.classList.remove("dragover");
+		dragDepth = 0;
+		document.getElementById("global-drop-overlay").hidden = true;
 		if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
 			handleFile(e.dataTransfer.files[0]);
 		}
 	});
 
+	/* Global drop support so a user can swap reports anytime */
+	window.addEventListener("dragenter", function (e) {
+		if (
+			e.dataTransfer &&
+			e.dataTransfer.types &&
+			Array.from(e.dataTransfer.types).indexOf("Files") !== -1
+		) {
+			dragDepth++;
+			if (!document.getElementById("view-report").hidden) {
+				document.getElementById("global-drop-overlay").hidden = false;
+			}
+		}
+	});
+	window.addEventListener("dragover", function (e) {
+		e.preventDefault();
+	});
+	window.addEventListener("dragleave", function () {
+		dragDepth = Math.max(0, dragDepth - 1);
+		if (dragDepth === 0) {
+			document.getElementById("global-drop-overlay").hidden = true;
+		}
+	});
+	window.addEventListener("drop", function (e) {
+		e.preventDefault();
+		dragDepth = 0;
+		document.getElementById("global-drop-overlay").hidden = true;
+		if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+			handleFile(e.dataTransfer.files[0]);
+		}
+	});
+
+	/* Collapsible Checklist */
 	document
-		.getElementById("btn-toggle-source")
+		.getElementById("btn-toggle-checklist")
 		.addEventListener("click", function () {
-			loadCollectorSource(!sourceVisible);
+			const btn = this;
+			const content = document.getElementById("checklist-content");
+			const expanded = btn.getAttribute("aria-expanded") === "true";
+			btn.setAttribute("aria-expanded", expanded ? "false" : "true");
+			content.hidden = expanded;
 		});
 
 	document
-		.getElementById("btn-reset-pb")
+		.getElementById("btn-reset-checklist")
 		.addEventListener("click", function () {
-			savePlaybookState({});
-			renderPlaybook();
-			showToast(I18N[lang].toastPbReset);
+			safeSet(STORAGE_CHECKLIST, "{}");
+			renderChecklist();
+			showToast(I18N[lang].toasts.resetDone);
 		});
 
-	// Boot
+	/* Source Modal wiring */
+	document
+		.getElementById("btn-open-source")
+		.addEventListener("click", function () {
+			openSourceModal("ps1");
+		});
+	document
+		.getElementById("btn-open-source-report")
+		.addEventListener("click", function () {
+			openSourceModal("ps1");
+		});
+	document
+		.getElementById("btn-close-source")
+		.addEventListener("click", closeSourceModal);
+	document
+		.getElementById("source-modal")
+		.addEventListener("click", function (e) {
+			if (e.target === this) closeSourceModal();
+		});
+	document.querySelectorAll(".file-tab").forEach(function (tab) {
+		tab.addEventListener("click", function () {
+			renderSourceTab(tab.getAttribute("data-src"));
+		});
+	});
+	window.addEventListener("keydown", function (e) {
+		if (e.key === "Escape") closeSourceModal();
+	});
+
+	/* Boot */
+	applyTheme();
 	applyI18n();
 })();

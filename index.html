@@ -1,261 +1,329 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="CleanRoom X-Ray — 100% client-side 3D isometric voxel PC forensic viewer and offline Windows PowerShell collector (cleanroom.v1)." />
-  <title>CleanRoom X-Ray · 3D Voxel PC Forensic Viewer</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23070d16'/%3E%3Cpolygon points='16,4 28,10 16,16 4,10' fill='%2367e8f9'/%3E%3Cpolygon points='4,10 16,16 16,28 4,22' fill='%230284c7'/%3E%3Cpolygon points='28,10 16,16 16,28 28,22' fill='%23075985'/%3E%3C/svg%3E" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="description" content="Check your Windows PC safely and completely offline. No passwords, no cookies, no uploads. Everything runs locally in your browser." />
+  <title>CleanRoom — Offline Windows Security Check</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111827'/%3E%3Cpath d='M16 6.5l8 3.2v6.1c0 5.1-3.4 9.5-8 10.9-4.6-1.4-8-5.8-8-10.9V9.7l8-3.2z' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M12.5 16.2l2.4 2.4 4.7-4.9' fill='none' stroke='%2310b981' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Top Header -->
+  <div class="page">
+    <!-- Minimal Top Header -->
     <header class="topbar">
-      <div class="brand-group">
-        <div class="brand-voxel" aria-hidden="true">🧊</div>
-        <div>
-          <h1 class="brand-title">CleanRoom X-Ray <span class="mono" style="font-size:0.75em;color:var(--cyan);">v1</span></h1>
-          <p class="brand-sub" data-i18n="subtitle">فحص 3D Voxel للحاسوب · 100% وسط المتصفح · 0 رفع للإنترنت</p>
-        </div>
+      <div class="brand">
+        <a href="./" class="brand-link" id="brand-home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2.5 4.5 5.6v5.8c0 4.9 3.2 9.1 7.5 10.3 4.3-1.2 7.5-5.4 7.5-10.3V5.6L12 2.5Z"/>
+              <path d="m9.2 12.2 2 2 3.8-4"/>
+            </svg>
+          </span>
+          <span class="brand-name">CleanRoom</span>
+        </a>
+        <span class="offline-pill">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span data-i18n="offlinePill">100% Offline · Private</span>
+        </span>
       </div>
 
-      <div class="topbar-controls">
-        <span class="pill-lock">
-          <i class="dot-live" aria-hidden="true"></i>
-          <span data-i18n="offlineBadge">OFFLINE · 0 UPLOAD</span>
-        </span>
-        <button id="btn-lang" class="btn btn-lang" type="button" aria-label="Switch language">
-          FR · EN / الدارجة
+      <div class="topbar-actions">
+        <button id="btn-lang" class="icon-pill-btn" type="button" aria-label="Switch language">
+          <span id="btn-lang-label">AR</span>
+        </button>
+        <button id="btn-theme" class="icon-btn" type="button" aria-label="Toggle light and dark theme" title="Toggle theme">
+          <svg id="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+          </svg>
+          <svg id="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>
+          </svg>
         </button>
       </div>
     </header>
 
-    <!-- Primary 3-Tab Navigation -->
-    <nav class="tab-bar" role="tablist" aria-label="CleanRoom Sections">
-      <button id="tab-btn-xray" class="tab-btn active" role="tab" aria-selected="true" aria-controls="panel-xray" type="button" data-tab="xray">
-        <span>🧊</span><span data-i18n="tabXray">3D Voxel PC X-Ray</span>
-      </button>
-      <button id="tab-btn-collector" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-collector" type="button" data-tab="collector">
-        <span>📥</span><span data-i18n="tabCollector">تحميل السكانر (Offline)</span>
-      </button>
-      <button id="tab-btn-playbook" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-playbook" type="button" data-tab="playbook">
-        <span>🛡️</span><span data-i18n="tabPlaybook">خطة الإنقاذ (Recovery)</span>
-      </button>
-    </nav>
+    <main class="main">
+      <!-- LANDING VIEW (Before Report Loaded) -->
+      <section id="view-landing" class="landing-view" aria-label="Get started">
+        <div class="hero">
+          <h1 class="hero-title" data-i18n="heroTitle">Check your Windows PC safely — completely offline.</h1>
+          <p class="hero-sub" data-i18n="heroSub">No passwords, no cookies, no uploads. Everything runs locally on your machine.</p>
+        </div>
 
-    <!-- TAB 1: 3D VOXEL PC X-RAY -->
-    <section id="panel-xray" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-xray">
-      <div class="xray-grid">
-        <!-- Left/Hero: 3D Isometric Voxel Canvas -->
-        <div class="panel">
-          <div class="panel-head">
-            <h2 class="panel-title">
-              <span>🔬</span>
-              <span data-i18n="stageTitle">تشريح الحاسوب 3D Voxel (اسحب للتدوير · اضغط على أي مكعب)</span>
-            </h2>
-            <span id="loaded-source-pill" class="chip chip-neutral">IDLE</span>
-          </div>
-
-          <div class="stage-wrap">
-            <canvas id="voxel-pix" aria-label="3D Isometric Voxel PC Anatomy"></canvas>
-            <canvas id="voxel-hud" aria-label="Interactive Voxel Module Labels"></canvas>
-            <div class="stage-legend">
-              <div class="legend-badges">
-                <span class="legend-dot"><i style="background:var(--emerald)"></i><span data-i18n="stClean">سليم</span></span>
-                <span class="legend-dot"><i style="background:var(--amber)"></i><span data-i18n="stReview">مراجعة</span></span>
-                <span class="legend-dot"><i style="background:var(--crimson)"></i><span data-i18n="stAlert">خطر</span></span>
+        <div class="action-grid">
+          <!-- Step 1: 1-Click Scanner Download -->
+          <article class="card step-card">
+            <div class="step-head">
+              <span class="step-index" aria-hidden="true">1</span>
+              <div>
+                <h2 class="step-title" data-i18n="step1Title">Get the offline scanner</h2>
+                <p class="step-caption" data-i18n="step1Caption">Read-only Windows package · 13 KB</p>
               </div>
-              <span id="stage-hint" data-i18n="dragHint">اسحب الفأرة للتدوير</span>
             </div>
+
+            <a class="btn btn-primary btn-block" href="./collector/CleanRoom_Scanner.zip" download="CleanRoom_Scanner.zip" id="btn-download-zip">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <path d="m7 10 5 5 5-5"/>
+                <path d="M12 15V3"/>
+              </svg>
+              <span data-i18n="btnDownloadZip">Download Scanner (ZIP)</span>
+            </a>
+
+            <ol class="step-list">
+              <li data-i18n="step1Line1">Unzip the folder.</li>
+              <li data-i18n="step1Line2">Turn Wi-Fi or Airplane Mode on (disconnect internet).</li>
+              <li>
+                <span data-i18n="step1Line3a">Right-click</span>
+                <code class="ltr-code" dir="ltr">RUN_CLEANROOM.bat</code>
+                <span data-i18n="step1Line3b">and choose Run as administrator.</span>
+              </li>
+            </ol>
+
+            <div class="step-foot">
+              <button type="button" class="text-link-btn" id="btn-open-source">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m16 18 6-6-6-6"/>
+                  <path d="m8 6-6 6 6 6"/>
+                </svg>
+                <span data-i18n="viewSourceLink">View source (.ps1 / .bat)</span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Step 2: 1-Click Report Drop + Sample Report -->
+          <article class="card step-card">
+            <div class="step-head">
+              <span class="step-index" aria-hidden="true">2</span>
+              <div>
+                <h2 class="step-title" data-i18n="step2Title">Inspect your report</h2>
+                <p class="step-caption" data-i18n="step2Caption">Opened locally via FileReader · 0 bytes uploaded</p>
+              </div>
+            </div>
+
+            <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-labelledby="drop-label">
+              <input id="file-input" type="file" accept=".json,application/json" class="sr-only" />
+              <div class="drop-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <path d="M14 2v6h6"/>
+                  <path d="M12 18v-6"/>
+                  <path d="m9.5 14.5 2.5-2.5 2.5 2.5"/>
+                </svg>
+              </div>
+              <p id="drop-label" class="drop-title">
+                <span data-i18n="dropPrefix">Drop</span>
+                <code class="ltr-code" dir="ltr">cleanroom_report.json</code>
+                <span data-i18n="dropSuffix">here or click to choose</span>
+              </p>
+              <p class="drop-hint" data-i18n="dropHint">Found inside Desktop\CleanRoom_Bundle_* after scanning</p>
+            </div>
+
+            <div class="sample-row">
+              <button type="button" class="btn btn-secondary btn-block" id="btn-sample">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+                <span data-i18n="btnSample">Try Sample Report</span>
+              </button>
+            </div>
+
+            <div class="step-foot muted-foot">
+              <span data-i18n="step2Foot">Zero tracking. Zero external requests.</span>
+            </div>
+          </article>
+        </div>
+
+        <ul class="trust-strip" aria-label="Security guarantees">
+          <li>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+            <span data-i18n="trust1">Runs in Airplane Mode</span>
+          </li>
+          <li>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+            <span data-i18n="trust2">Never reads passwords or cookies</span>
+          </li>
+          <li>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+            <span data-i18n="trust3">Never executes scanned files</span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- REPORT / VERDICT VIEW (After Report Loaded) -->
+      <section id="view-report" class="report-view" hidden aria-label="Scan report">
+        <!-- Top Verdict Banner -->
+        <div id="verdict-banner" class="card verdict-banner" data-level="clean">
+          <div class="verdict-main">
+            <div class="verdict-top">
+              <span id="verdict-badge" class="status-pill" data-level="clean">All Clear</span>
+              <span id="verdict-score" class="verdict-score ltr-code" dir="ltr">0 / 100</span>
+              <span id="source-tag" class="source-tag">Sample report</span>
+            </div>
+            <h1 id="verdict-headline" class="verdict-headline">Review the findings below</h1>
+            <p id="verdict-meta" class="verdict-meta ltr-code" dir="ltr">—</p>
           </div>
 
-          <div class="stage-toolbar">
-            <div class="cam-btns" role="group" aria-label="Camera angle presets">
-              <button class="cam-btn active" type="button" data-cam="iso">ISO-FRONT</button>
-              <button class="cam-btn" type="button" data-cam="xray">X-RAY CUT</button>
-              <button class="cam-btn" type="button" data-cam="top">TOP-DOWN</button>
-              <button class="cam-btn" type="button" data-cam="orbit">AUTO-ORBIT</button>
-            </div>
-            <label class="explode-ctrl">
-              <span data-i18n="explodeLbl">EXPLODE</span>
-              <input id="explode-slider" type="range" min="0" max="100" value="28" />
+          <div class="verdict-actions">
+            <button type="button" class="btn btn-primary" id="btn-whatsapp">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"/>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+              </svg>
+              <span id="btn-whatsapp-label" data-i18n="btnWhatsapp">Copy WhatsApp Summary</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-download-json">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <path d="m7 10 5 5 5-5"/>
+                <path d="M12 15V3"/>
+              </svg>
+              <span data-i18n="btnDownloadJson">Download Clean JSON</span>
+            </button>
+            <button type="button" class="btn btn-ghost" id="btn-load-another">
+              <span data-i18n="btnLoadAnother">Load Another</span>
+            </button>
+          </div>
+
+          <div class="privacy-bar">
+            <span class="privacy-label" data-i18n="privacyLabel">Hide when copying or downloading:</span>
+            <label class="privacy-check">
+              <input id="chk-strip-host" type="checkbox" checked />
+              <span data-i18n="chkHost">PC name</span>
+            </label>
+            <label class="privacy-check">
+              <input id="chk-strip-user" type="checkbox" checked />
+              <span data-i18n="chkUser">Username</span>
+            </label>
+            <label class="privacy-check">
+              <input id="chk-strip-ip" type="checkbox" checked />
+              <span data-i18n="chkIp">Local IPs</span>
             </label>
           </div>
-
-          <!-- 6 Synchronized Module Quick-Selector Tiles -->
-          <div id="subsystem-strip" class="subsystem-strip" aria-label="Forensic Subsystems"></div>
         </div>
 
-        <!-- Right: Risk Gauge + Import/Export + Inspector -->
-        <div class="inspector-col">
-          <div class="panel score-card">
-            <div class="score-row">
+        <!-- 6 Clean Status Cards (3x2 grid desktop, 1-col mobile) -->
+        <div id="status-grid" class="status-grid" role="group" aria-label="Security check categories"></div>
+
+        <!-- Focused Detail Panel -->
+        <section id="detail-panel" class="card detail-panel" aria-live="polite" hidden>
+          <div class="detail-head">
+            <div class="detail-title-wrap">
+              <span id="detail-icon" class="detail-icon" aria-hidden="true"></span>
               <div>
-                <div class="mono" style="font-size:0.74rem;color:var(--text-muted);" data-i18n="riskLabel">مؤشر الخطر (RISK SCORE)</div>
-                <div id="risk-score-num" class="score-num">--</div>
-              </div>
-              <div id="verdict-badge" class="verdict-badge verdict-idle">WAITING</div>
-            </div>
-
-            <div id="risk-track" class="risk-track" aria-hidden="true"></div>
-
-            <div class="score-meta">
-              <span id="meta-host">HOST: —</span>
-              <span id="meta-os">OS: —</span>
-              <span id="meta-ts">UTC: —</span>
-            </div>
-
-            <!-- Drag & Drop Local FileReader -->
-            <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop cleanroom_report.json">
-              <input id="file-input" type="file" accept=".json,application/json" class="sr-only" />
-              <strong data-i18n="dropTitle">📂 جرّ وطلق cleanroom_report.json هنا</strong>
-              <span data-i18n="dropSub">كيتقرا 100% فالمتصفح ديالك (FileReader) · حتى بايت ما كيطلع للويب</span>
-            </div>
-
-            <div class="action-row">
-              <button id="btn-demo" class="btn btn-primary" type="button" data-i18n="btnDemo">⚡ تجربة Demo Scan</button>
-              <button id="btn-whatsapp" class="btn btn-emerald" type="button" data-i18n="btnWa">📋 نسخ تقرير WhatsApp</button>
-              <button id="btn-export" class="btn" type="button" data-i18n="btnExport">💾 تصدير JSON منقّى</button>
-            </div>
-
-            <div class="redact-box">
-              <div class="redact-title" data-i18n="redactTitle">🔒 إزالة معلومات حساسة قبل النسخ / التصدير:</div>
-              <div class="redact-checks">
-                <label><input id="chk-strip-host" type="checkbox" checked /> <span data-i18n="chkHost">Hostname</span></label>
-                <label><input id="chk-strip-user" type="checkbox" checked /> <span data-i18n="chkUser">Username</span></label>
-                <label><input id="chk-strip-ip" type="checkbox" checked /> <span data-i18n="chkIp">Local IPs</span></label>
+                <h2 id="detail-title" class="detail-title">—</h2>
+                <p id="detail-subtitle" class="detail-subtitle">—</p>
               </div>
             </div>
-          </div>
-
-          <!-- Selected Module Detail Inspector -->
-          <div class="panel">
-            <div class="panel-head">
-              <h3 id="inspector-title" class="panel-title">🛡️ Defender Shield</h3>
-              <span id="inspector-chip" class="chip chip-neutral">IDLE</span>
+            <div class="detail-head-right">
+              <span id="detail-pill" class="status-pill" data-level="clean">OK</span>
+              <button type="button" class="icon-btn" id="btn-close-detail" aria-label="Close details">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 6 6 18M6 6l12 12"/>
+                </svg>
+              </button>
             </div>
-            <div id="inspector-body" class="detail-body">
-              <div class="detail-empty" data-i18n="emptyInspector">
-                ضغط على "تجربة Demo Scan" أو طلق ملف cleanroom_report.json باش يبان التحليل المفصّل هنا.
+          </div>
+          <div id="detail-body" class="detail-body"></div>
+        </section>
+
+        <!-- Collapsible Recovery Checklist (Collapsed by Default) -->
+        <section class="card checklist-card" aria-label="Recovery checklist">
+          <button type="button" class="checklist-toggle" id="btn-toggle-checklist" aria-expanded="false" aria-controls="checklist-content">
+            <div class="checklist-toggle-left">
+              <svg class="chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6"/>
+              </svg>
+              <div>
+                <span class="checklist-title" data-i18n="checklistTitle">Recovery checklist</span>
+                <span class="checklist-sub" data-i18n="checklistSub">Saved privately on this device</span>
               </div>
             </div>
-          </div>
-        </div>
-      </div>
-    </section>
+            <div class="checklist-progress-wrap">
+              <span id="checklist-count" class="checklist-count ltr-code" dir="ltr">0/9</span>
+              <div class="progress-track" aria-hidden="true">
+                <div id="checklist-fill" class="progress-fill"></div>
+              </div>
+            </div>
+          </button>
 
-    <!-- TAB 2: OFFLINE COLLECTOR DOWNLOAD -->
-    <section id="panel-collector" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-collector">
-      <div class="proof-strip">
-        <div class="proof-box">
-          <strong>0 NETWORK</strong>
-          <span data-i18n="proof1">حتى طلب للإنترنت · كيخدم فوضع الطيران</span>
-        </div>
-        <div class="proof-box">
-          <strong>0 SECRETS</strong>
-          <span data-i18n="proof2">ما كيقراش Cookies ولا كلمات السر</span>
-        </div>
-        <div class="proof-box">
-          <strong>0 EXEC</strong>
-          <span data-i18n="proof3">غير metadata و SHA-256 بلا تشغيل</span>
-        </div>
-        <div class="proof-box">
-          <strong id="collector-sha-short">SHA-256 ...</strong>
-          <span data-i18n="proof4">بصمة الكود المباشرة للتحقق</span>
-        </div>
-      </div>
+          <div id="checklist-content" class="checklist-content" hidden>
+            <div id="checklist-stages" class="stages-grid"></div>
+            <div class="checklist-foot">
+              <button type="button" class="text-link-btn muted-btn" id="btn-reset-checklist" data-i18n="btnResetChecklist">Reset progress</button>
+            </div>
+          </div>
+        </section>
 
-      <div class="collector-grid">
-        <div class="panel dl-card">
-          <h3>⚡ RUN_CLEANROOM.bat</h3>
-          <p data-i18n="batDesc">مشغّل شفاف كيفتح PowerShell قدام عينيك (بلا نوافذ مخفية) ويطلق السكانر الأوفلاين.</p>
-          <div class="action-row">
-            <a class="btn btn-primary" href="./collector/RUN_CLEANROOM.bat" download="RUN_CLEANROOM.bat" data-i18n="dlBat">📥 تحميل RUN_CLEANROOM.bat</a>
-          </div>
+        <!-- Subtle footer action in report mode to inspect collector code -->
+        <div class="report-aux">
+          <button type="button" class="text-link-btn" id="btn-open-source-report">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m16 18 6-6-6-6"/>
+              <path d="m8 6-6 6 6 6"/>
+            </svg>
+            <span data-i18n="viewSourceLink">View source (.ps1 / .bat)</span>
+          </button>
         </div>
+      </section>
+    </main>
 
-        <div class="panel dl-card">
-          <h3>🧪 CleanRoom_Collector.ps1</h3>
-          <p data-i18n="ps1Desc">السكريبت الرئيسي ديال 7 وحدات قراءة فقط + شاشة Retro ASCII HUD + منقّي أسرار تلقائي.</p>
-          <div class="action-row">
-            <a class="btn btn-emerald" href="./collector/CleanRoom_Collector.ps1" download="CleanRoom_Collector.ps1" data-i18n="dlPs1">📥 تحميل CleanRoom_Collector.ps1</a>
-            <button id="btn-toggle-source" class="btn" type="button" data-i18n="btnShowSrc">👁️ قراءة الكود كامل</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- 4-Step Airplane Mode Guide -->
-      <div class="panel" style="margin-bottom:14px;">
-        <div class="panel-head">
-          <h3 class="panel-title">✈️ <span data-i18n="guideTitle">طريقة الاستعمال الآمن (4 خطوات فوضع الطيران)</span></h3>
-        </div>
-        <div class="steps-grid">
-          <div class="step-card">
-            <span class="step-num">01</span>
-            <h4 data-i18n="s1t">اقطع الإنترنت</h4>
-            <p data-i18n="s1d">حط البيسي فوضع الطيران (Airplane Mode) وطفّي Wi-Fi / حيد كابل الشبكة.</p>
-          </div>
-          <div class="step-card">
-            <span class="step-num">02</span>
-            <h4 data-i18n="s2t">حط الملفين فمجلد واحد</h4>
-            <p data-i18n="s2d">جمع RUN_CLEANROOM.bat و CleanRoom_Collector.ps1 فنفس المجلد (مثلاً USB نقي).</p>
-          </div>
-          <div class="step-card">
-            <span class="step-num">03</span>
-            <h4 data-i18n="s3t">شغّل RUN_CLEANROOM.bat</h4>
-            <p data-i18n="s3d">غادي تبان شاشة المسح [1/7]..[7/7] ويتخلّق مجلد CleanRoom_Bundle_* فوق البيرو.</p>
-          </div>
-          <div class="step-card">
-            <span class="step-num">04</span>
-            <h4 data-i18n="s4t">افتح التقرير هنا</h4>
-            <p data-i18n="s4d">جرّ cleanroom_report.json للصفحة الأولى باش تشوف 3D Voxel X-Ray بلا حتى upload.</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Live Transparency Source Viewer -->
-      <div class="panel">
-        <div class="panel-head">
-          <h3 class="panel-title">🔍 <span data-i18n="srcTitle">مفتش الشفافية: كود CleanRoom_Collector.ps1</span></h3>
-          <span id="source-audit-pill" class="audit-pill">READY</span>
-        </div>
-        <div class="code-viewer-wrap">
-          <div id="source-meta" class="mono" style="font-size:0.78rem;color:var(--text-muted);" data-i18n="srcHint">
-            اضغط "قراءة الكود كامل" باش يتحمّل الكود من المستودع ويتفحص تلقائياً ضد أي أمر شبكة.
-          </div>
-          <pre id="source-code-pre" class="source-pre" style="display:none;"></pre>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 3: RECOVERY PLAYBOOK -->
-    <section id="panel-playbook" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-playbook">
-      <div class="panel playbook-hdr">
-        <div class="progress-wrap">
-          <div class="progress-label">
-            <strong data-i18n="pbTitle">تقدّم خطة الاحتواء والاسترجاع (محفوظة فالمتصفح localStorage)</strong>
-            <span id="pb-stats">0 / 0 (0%)</span>
-          </div>
-          <div class="progress-track">
-            <div id="pb-progress-fill" class="progress-fill"></div>
-          </div>
-        </div>
-        <button id="btn-reset-pb" class="btn btn-danger btn-sm" type="button" data-i18n="btnResetPb">إعادة التعيين</button>
-      </div>
-
-      <div id="playbook-phases" class="phase-grid"></div>
-    </section>
-
-    <footer class="footer-note">
-      <span data-i18n="footerLeft">CleanRoom X-Ray · أداة مفتوحة المصدر (MIT) · 100% Client-Side</span>
-      <span class="mono">Schema: cleanroom.v1 · Demo uses RFC 5737 placeholders</span>
+    <footer class="footer">
+      <span data-i18n="footerNote">CleanRoom · Open source (MIT) · Runs 100% in your browser</span>
+      <span class="ltr-code" dir="ltr">cleanroom.v1</span>
     </footer>
+  </div>
+
+  <!-- Source Transparency Modal -->
+  <div id="source-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="source-modal-title" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="source-modal-title" class="modal-title" data-i18n="sourceModalTitle">Scanner source code</h2>
+          <p id="source-audit-meta" class="modal-sub" data-i18n="sourceModalSub">Inspect every line before running it on Windows.</p>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-source" aria-label="Close source viewer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-toolbar">
+        <div class="file-tabs" role="tablist">
+          <button type="button" class="file-tab active" role="tab" aria-selected="true" data-src="ps1">CleanRoom_Collector.ps1</button>
+          <button type="button" class="file-tab" role="tab" aria-selected="false" data-src="bat">RUN_CLEANROOM.bat</button>
+        </div>
+        <span id="source-verify-pill" class="status-pill" data-level="clean" hidden>0 network calls</span>
+      </div>
+
+      <div class="source-hash-row" id="source-hash-row" hidden>
+        <span data-i18n="shaLabel">SHA-256:</span>
+        <code id="source-sha-val" class="ltr-code" dir="ltr"></code>
+      </div>
+
+      <pre id="source-pre" class="source-pre ltr-code" dir="ltr">Loading...</pre>
+
+      <div class="modal-foot">
+        <a class="text-link-btn" href="./collector/CleanRoom_Collector.ps1" download="CleanRoom_Collector.ps1">Download .ps1</a>
+        <a class="text-link-btn" href="./collector/RUN_CLEANROOM.bat" download="RUN_CLEANROOM.bat">Download .bat</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Drag overlay when swapping report while viewing one -->
+  <div id="global-drop-overlay" class="global-drop-overlay" hidden>
+    <div class="global-drop-box">
+      <p data-i18n="dropAnywhere">Drop cleanroom_report.json to open it locally</p>
+    </div>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./voxel_pc.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
