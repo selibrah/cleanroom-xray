@@ -876,6 +876,7 @@ html[lang="ar"] .hero-title {
   font-family: var(--font-mono);
   direction: ltr;
   unicode-bidi: isolate;
+  text-align: left;
   overflow-wrap: anywhere;
   word-break: break-all;
   min-width: 0;
