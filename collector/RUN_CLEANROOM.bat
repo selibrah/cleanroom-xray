@@ -1,8 +1,8 @@
 @echo off
 chcp 65001 >nul
-title CleanRoom X-Ray v3 - Offline Deep DFIR Collector
+title CleanRoom X-Ray v3.2 - Offline Deep DFIR Collector
 echo ============================================================================
-echo   CLEANROOM X-RAY v3  ^|  100%% OFFLINE ^& READ-ONLY WINDOWS COLLECTOR
+echo   CLEANROOM X-RAY v3.2 ^| 100%% OFFLINE ^& READ-ONLY WINDOWS COLLECTOR
 echo   ZERO NETWORK CALLS  ^|  ZERO PASSWORDS/COOKIES  ^|  NO FILE EXECUTION
 echo ============================================================================
 echo.
@@ -12,7 +12,7 @@ if not exist "%~dp0CleanRoom_Collector.ps1" (
     pause
     exit /b 1
 )
-echo [INFO] Launching CleanRoom_Collector.ps1 (cleanroom.v3, 12 modules)...
+echo [INFO] Launching CleanRoom_Collector.ps1 (cleanroom.v3.2, 12 modules, 180s budget)...
 echo [TIP]  Best results: Disconnect Wi-Fi / Airplane Mode ON, close browsers,
 echo        and right-click RUN_CLEANROOM.bat -^> Run as administrator.
 echo.

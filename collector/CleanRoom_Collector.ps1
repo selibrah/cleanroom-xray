@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    CleanRoom X-Ray v3 Offline Deep Evidence Collector (cleanroom.v3)
+    CleanRoom X-Ray v3.2 Offline Deep Evidence Collector (cleanroom.v3)
     100% offline, 100% read-only Windows security metadata collector.
     ZERO network calls. ZERO credential/cookie/password access. ZERO file execution.
     Synthesized from the 10-Expert DFIR Council architecture (12 evidence modules).
@@ -17,11 +17,12 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "SilentlyContinue"
 
-# --- Runtime & Size Budgets (80s hard cap, 10s/module, <2.5 MB UTF-8 JSON) ---
+# --- Runtime & Size Budgets (180s hard cap, 35s/module, <2.5 MB UTF-8 JSON) ---
+# NOTE: GlobalWatch is restarted AFTER all interactive Read-Host prompts in PreFlight.
 $script:GlobalWatch = [System.Diagnostics.Stopwatch]::StartNew()
-$script:GlobalBudgetMs = 76000
-$script:ModuleBudgetMs = 9500
-$script:MaxJsonBytes = 2550000
+$script:GlobalBudgetMs = 180000
+$script:ModuleBudgetMs = 35000
+$script:MaxJsonBytes = 2500000
 $script:ScanStartUtc = (Get-Date).ToUniversalTime()
 $script:Cutoff21d = $script:ScanStartUtc.AddDays(-21)
 $script:Cutoff14d = $script:ScanStartUtc.AddDays(-14)
@@ -610,7 +611,7 @@ Test-PreFlight
 
 Write-Host ""
 Write-Host (Style "+==========================================================================+" "36;1")
-Write-Host (Style "|  CLEANROOM X-RAY v3  |  DEEP EVIDENCE & RECEIPTS (cleanroom.v3)          |" "36;1")
+Write-Host (Style "|  CLEANROOM X-RAY v3.2 |  DEEP EVIDENCE & RECEIPTS (cleanroom.v3)         |" "36;1")
 Write-Host (Style "|  100% OFFLINE  |  READ-ONLY  |  0 COOKIES/PASSWORDS  |  0 FILE EXEC      |" "32")
 Write-Host (Style "+==========================================================================+" "36;1")
 Write-Host ("  Admin Mode     : " + $(if ($script:IsAdmin) { Style "YES (Full Access)" "32;1" } else { Style "NO (Limited Mode)" "33;1" }))
@@ -705,8 +706,15 @@ Add-ActionPrompt -Id "cloud_dev_hosting" -Severity "medium" -TargetModule "brows
     -StepsEn @("Revoke unfamiliar OAuth apps, PAT tokens, and active browser sessions.", "Verify email forwarding rules and recovery phone/email.", "Check SSH keys registered on GitHub and hosting dashboards.") `
     -StepsAr @("Msa7 OAuth apps w tokens w sessions li ma3arftihomch.", "Checki email forwarding rules w recovery email/tel.", "Chouf SSH keys f GitHub w hosting.")
 
+# CRITICAL v3.2 FIX: Restart scan stopwatch & UTC anchor AFTER interactive Read-Host prompts
+$script:ScanStartUtc = (Get-Date).ToUniversalTime()
+$script:Cutoff21d = $script:ScanStartUtc.AddDays(-21)
+$script:Cutoff14d = $script:ScanStartUtc.AddDays(-14)
+$script:Cutoff60d = $script:ScanStartUtc.AddDays(-60)
+$script:GlobalWatch.Restart()
+
 Write-Host ""
-Write-Host (Style "  Starting 12 deep read-only modules (budget: 76s, JSON cap: 2.5 MB)..." "36")
+Write-Host (Style "  Starting 12 deep read-only modules (budget: 180s, 35s/module, JSON cap: 2.5 MB)..." "36")
 Write-Host ""
 
 # Shared candidate lists fed between modules
@@ -720,7 +728,7 @@ function Add-BinaryCandidate {
     param([string]$FilePath)
     if ([string]::IsNullOrWhiteSpace($FilePath) -or (Test-IsDeniedPrivacyPath $FilePath)) { return }
     $k = $FilePath.ToLowerInvariant()
-    if (-not $script:BinarySeen.ContainsKey($k) -and $script:BinaryCandidates.Count -lt 90) {
+    if (-not $script:BinarySeen.ContainsKey($k) -and $script:BinaryCandidates.Count -lt 140) {
         $script:BinarySeen[$k] = $true
         $script:BinaryCandidates.Add($FilePath)
     }
@@ -730,7 +738,7 @@ function Add-ScriptCandidate {
     param([string]$FilePath)
     if ([string]::IsNullOrWhiteSpace($FilePath) -or (Test-IsDeniedPrivacyPath $FilePath)) { return }
     $k = $FilePath.ToLowerInvariant()
-    if (-not $script:ScriptSeen.ContainsKey($k) -and $script:ScriptCandidates.Count -lt 100) {
+    if (-not $script:ScriptSeen.ContainsKey($k) -and $script:ScriptCandidates.Count -lt 140) {
         $script:ScriptSeen[$k] = $true
         $script:ScriptCandidates.Add($FilePath)
     }
@@ -809,6 +817,8 @@ $hkuRunKeys = New-Object System.Collections.Generic.List[object]
 $profileDirs = New-Object System.Collections.Generic.List[object]
 $profErr = 0
 $sharedRootsOk = $true
+$profTimedOut = $false
+$operaPresence = New-Object System.Collections.Generic.List[object]
 
 # Mounted HKU SIDs (read-only; zero offline hive loading)
 $mountedHkuSids = @{}
@@ -838,7 +848,7 @@ try {
             continue
         }
         $leaf = [System.IO.Path]::GetFileName($profPath)
-        if ($leaf -match '^(?i)(Default|Default User|All Users|Public)$') { continue }
+        if ($leaf -match '^(?i)(Default|Default User|All Users|Public|defaultuser0)$') { continue }
         $tag = Register-UserProfileTag -RawUserName $leaf -Sid $sid
         $isCur = ($profPath.TrimEnd('\') -ieq $script:RawUserProfile.TrimEnd('\'))
         $seenProfilePaths[$profPath.ToLowerInvariant()] = $true
@@ -858,7 +868,7 @@ try {
 try {
     $uDirs = Get-ChildItem -LiteralPath $script:UsersRoot -Directory -Force -ErrorAction SilentlyContinue
     foreach ($ud in $uDirs) {
-        if ($ud.Name -match '^(?i)(Default|Default User|All Users|Public|desktop\.ini)$') { continue }
+        if ($ud.Name -match '^(?i)(Default|Default User|All Users|Public|defaultuser0|desktop\.ini)$') { continue }
         $low = $ud.FullName.ToLowerInvariant()
         if (-not $seenProfilePaths.ContainsKey($low)) {
             $tag = Register-UserProfileTag -RawUserName $ud.Name
@@ -882,11 +892,11 @@ if ($script:PreFlight.consent.profiles) {
     $huntExtRe = '\.(exe|dll|sys|ps1|vbs|vbe|js|jse|bat|cmd|hta|scr|msi)$'
 
     foreach ($pd in $profileDirs) {
-        if (-not (Test-Budget $mw)) { break }
+        if (-not (Test-Budget $mw)) { $profTimedOut = $true; break }
         $dirStatus = "ok"
         $rootsOk = 0
         $denied = 0
-        $subRoots = @("AppData\Local", "AppData\Roaming", "Downloads", "Desktop", "Documents")
+        $subRoots = @("Downloads", "Desktop", "AppData\Local", "AppData\Roaming", "Documents")
         $canList = $false
         if (-not (Test-Path -LiteralPath $pd.raw_path)) {
             $dirStatus = "missing"
@@ -903,8 +913,81 @@ if ($script:PreFlight.consent.profiles) {
 
         if ($canList) {
             $readableProfiles.Add($pd)
+            # Explicit high-signal scans first (never starved by AppData\Local alphabetical BFS cap)
+            $explicitTemp = Join-Path $pd.raw_path "AppData\Local\Temp"
+            if (Test-Path -LiteralPath $explicitTemp) {
+                try {
+                    $tBins = Get-ChildItem -LiteralPath $explicitTemp -File -Force -ErrorAction Stop |
+                        Where-Object { $_.Extension -match '^(?i)\.(dll|exe|sys|scr|msi)$' -or $_.Name -match '^(?i)(gcapi\.dll|python3\d*\.dll|set_up.*)' } |
+                        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 30
+                    foreach ($tb in $tBins) {
+                        if (Test-IsDeniedPrivacyPath $tb.FullName) { continue }
+                        Add-BinaryCandidate $tb.FullName
+                        if ($profileDropHits.Count -lt 100) {
+                            $profileDropHits.Add([ordered]@{
+                                profile_tag = $pd.tag; name = [string]$tb.Name; path = $tb.FullName
+                                size_bytes = [long]$tb.Length; mtime_utc = Get-SafeIsoUtc $tb.LastWriteTimeUtc
+                                kind = if ($tb.Name -match '^(?i)(gcapi\.dll|python3\d*\.dll|set_up.*)') { "high_priority" } else { "temp_bin" }
+                            })
+                            $script:ZoneTargets.Add($tb.FullName)
+                        }
+                    }
+                    $tScrs = Get-ChildItem -LiteralPath $explicitTemp -File -Force -ErrorAction Stop |
+                        Where-Object { $_.Name -match '^(?i).*\.tmp\.js$' -or $_.Extension -match '^(?i)\.(js|jse|ps1|vbs|vbe|bat|cmd|hta)$' } |
+                        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 30
+                    foreach ($ts in $tScrs) {
+                        if (Test-IsDeniedPrivacyPath $ts.FullName) { continue }
+                        Add-ScriptCandidate $ts.FullName
+                        if ($profileDropHits.Count -lt 100) {
+                            $profileDropHits.Add([ordered]@{
+                                profile_tag = $pd.tag; name = [string]$ts.Name; path = $ts.FullName
+                                size_bytes = [long]$ts.Length; mtime_utc = Get-SafeIsoUtc $ts.LastWriteTimeUtc
+                                kind = if ($ts.Name -match '^(?i).*\.tmp\.js$') { "high_priority_script" } else { "temp_script" }
+                            })
+                        }
+                    }
+                } catch { $denied++ }
+            }
+            $explicitDl = Join-Path $pd.raw_path "Downloads"
+            if (Test-Path -LiteralPath $explicitDl) {
+                try {
+                    $dlItems = Get-ChildItem -LiteralPath $explicitDl -File -Force -ErrorAction Stop |
+                        Where-Object { $_.Name -match '(?i)(anydesk|ixbrowser|incogniton|adspower|gcapi\.dll|python3\d*\.dll|set_up)' -or $_.Extension -match '^(?i)\.(exe|dll|msi|js|ps1|vbs|bat|cmd)$' } |
+                        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 35
+                    foreach ($di in $dlItems) {
+                        if (Test-IsDeniedPrivacyPath $di.FullName) { continue }
+                        if ($di.Extension -match '^(?i)\.(exe|dll|sys|scr|msi)$') {
+                            Add-BinaryCandidate $di.FullName
+                            $script:ZoneTargets.Add($di.FullName)
+                        } else {
+                            Add-ScriptCandidate $di.FullName
+                        }
+                    }
+                } catch { $denied++ }
+            }
+            $explicitProg = Join-Path $pd.raw_path "AppData\Local\Programs"
+            if (Test-Path -LiteralPath $explicitProg) {
+                try {
+                    $pExes = Get-ChildItem -LiteralPath $explicitProg -Recurse -Depth 2 -Filter "*.exe" -File -ErrorAction Stop |
+                        Where-Object { $_.FullName -match '(?i)(incogniton|ixbrowser|adspower|anydesk|canva)' } |
+                        Select-Object -First 20
+                    foreach ($px in $pExes) {
+                        if (-not (Test-IsDeniedPrivacyPath $px.FullName)) { Add-BinaryCandidate $px.FullName }
+                    }
+                } catch {}
+            }
+            foreach ($opRel in @("AppData\Roaming\Opera Software\Opera Stable", "AppData\Roaming\Opera Software\Opera GX Stable")) {
+                $opDir = Join-Path $pd.raw_path $opRel
+                if (Test-Path -LiteralPath $opDir) {
+                    $operaPresence.Add([ordered]@{
+                        profile_tag = $pd.tag
+                        browser     = if ($opRel -match 'GX') { "Opera GX" } else { "Opera" }
+                        path        = $opDir
+                    })
+                }
+            }
             foreach ($sr in $subRoots) {
-                if (-not (Test-Budget $mw)) { break }
+                if (-not (Test-Budget $mw)) { $profTimedOut = $true; break }
                 $rootPath = Join-Path $pd.raw_path $sr
                 if (-not (Test-Path -LiteralPath $rootPath)) { continue }
                 try {
@@ -918,7 +1001,8 @@ if ($script:PreFlight.consent.profiles) {
                 $queue = New-Object System.Collections.Queue
                 $queue.Enqueue(@{ Path = $rootPath; Depth = 0 })
                 $visited = 0
-                while ($queue.Count -gt 0 -and $visited -lt 120 -and (Test-Budget $mw)) {
+                while ($queue.Count -gt 0 -and $visited -lt 180) {
+                    if (-not (Test-Budget $mw)) { $profTimedOut = $true; break }
                     $node = $queue.Dequeue()
                     $visited++
                     $curDir = [string]$node.Path
@@ -1041,9 +1125,9 @@ if ($script:PreFlight.consent.profiles) {
         }
     }
 
-    $coverageComplete = ($unscannedSids.Count -eq 0 -and $sharedRootsOk)
-    $pcStatus = if ($coverageComplete) { "GRANTED" } elseif (-not $script:IsAdmin) { "NEEDS_ADMIN" } else { "PARTIAL" }
-    Add-AccessAudit -Module "profile_coverage" -Status $pcStatus -Scope ("$($readableProfiles.Count)/$($profileDirs.Count) profiles + shared roots") -Reason $(if ($coverageComplete) { "All discovered profiles readable." } else { "$($unscannedSids.Count) profile(s) unreadable or shared root denied." })
+    $coverageComplete = (-not $profTimedOut -and $unscannedSids.Count -eq 0 -and $sharedRootsOk)
+    $pcStatus = if ($profTimedOut) { "TIMEOUT_SKIPPED" } elseif ($coverageComplete) { "GRANTED" } elseif (-not $script:IsAdmin) { "NEEDS_ADMIN" } else { "PARTIAL" }
+    Add-AccessAudit -Module "profile_coverage" -Status $pcStatus -Scope ("$($readableProfiles.Count)/$($profileDirs.Count) profiles + shared roots") -Reason $(if ($profTimedOut) { "Module budget reached before all profiles completed." } elseif ($coverageComplete) { "All discovered profiles readable." } else { "$($unscannedSids.Count) profile(s) unreadable or shared root denied." })
     if (-not $coverageComplete) {
         Add-ActionPrompt -Id "unscanned_profiles" -Severity "high" -TargetModule "profile_coverage" `
             -TitleEn "Some Windows user profiles could not be scanned" `
@@ -1064,6 +1148,7 @@ $profileCoverage = [ordered]@{
     shared_roots_ok   = $sharedRootsOk
     unscanned_sids    = @($unscannedSids.ToArray())
     coverage_complete = $coverageComplete
+    opera_profiles    = @($operaPresence.ToArray())
     drop_hits         = @($profileDropHits.ToArray())
     hku_run_keys      = @($hkuRunKeys.ToArray())
 }
@@ -1084,6 +1169,7 @@ $adsLogLines = New-Object System.Collections.Generic.List[object]
 $peerAntiDetects = New-Object System.Collections.Generic.List[object]
 $localApi50325 = [ordered]@{ listening = $false; pid = 0; process_name = "" }
 $adsErr = 0
+$adsTimedOut = $false
 
 if ($script:PreFlight.consent.browsers) {
     $shell = $null
@@ -1154,7 +1240,7 @@ if ($script:PreFlight.consent.browsers) {
 
     # 3. Inspect cwd_global (STRICTLY extension manifests, rpa names, sanitized logs -- NEVER cookies/storage/api keys)
     foreach ($rp in $readableProfiles) {
-        if (-not (Test-Budget $mw)) { break }
+        if (-not (Test-Budget $mw)) { $adsTimedOut = $true; break }
         $cwd = Join-Path $rp.raw_path "AppData\Roaming\adspower_global\cwd_global"
         if (-not (Test-Path -LiteralPath $cwd)) { continue }
         $adsInstalled = $true
@@ -1183,7 +1269,7 @@ if ($script:PreFlight.consent.browsers) {
         if (Test-Path -LiteralPath $cacheRoot) {
             $cDirs = Get-ChildItem -LiteralPath $cacheRoot -Directory -ErrorAction SilentlyContinue | Select-Object -First 15
             foreach ($cd in $cDirs) {
-                if (-not (Test-Budget $mw)) { break }
+                if (-not (Test-Budget $mw)) { $adsTimedOut = $true; break }
                 $cext = Join-Path $cd.FullName "Default\Extensions"
                 if (-not (Test-Path -LiteralPath $cext)) { continue }
                 $mfs = Get-ChildItem -LiteralPath $cext -Recurse -Depth 3 -Filter "manifest.json" -ErrorAction SilentlyContinue | Select-Object -First 20
@@ -1252,40 +1338,149 @@ if ($script:PreFlight.consent.browsers) {
         }
     } catch {}
 
-    # 5. Peer anti-detect browsers across ALL readable profiles + Program Files
+    # 5. Peer anti-detect browsers across ALL readable profiles + Program Files + Downloads installers
+    #    Deep read-only metadata for Incogniton & ixBrowser (SHA-256, Authenticode, extension manifests, profile count; ZERO cookies/Local State/tokens!)
+    function Add-PeerAntiDetectEntry {
+        param([string]$PeerName, [string]$ProfileTag, [string]$EntryPath)
+        $pBins = New-Object System.Collections.Generic.List[object]
+        $pExts = New-Object System.Collections.Generic.List[object]
+        $pProfCount = 0
+        try {
+            if (Test-Path -LiteralPath $EntryPath -PathType Leaf) {
+                if (-not (Test-IsDeniedPrivacyPath $EntryPath)) {
+                    $bi = Get-BinaryStaticInfo -FilePath $EntryPath
+                    Add-BinaryCandidate $EntryPath
+                    $pBins.Add([ordered]@{
+                        name = $bi.name; path = $bi.path; sha256 = $bi.sha256
+                        sig_status = $bi.sig_status; signer = $bi.signer
+                        size_bytes = $bi.size_bytes; mtime_utc = $bi.mtime_utc
+                    })
+                }
+            } elseif (Test-Path -LiteralPath $EntryPath -PathType Container) {
+                $exes = Get-ChildItem -LiteralPath $EntryPath -Filter "*.exe" -File -ErrorAction SilentlyContinue | Select-Object -First 4
+                foreach ($ex in $exes) {
+                    if (Test-IsDeniedPrivacyPath $ex.FullName) { continue }
+                    $bi = Get-BinaryStaticInfo -FilePath $ex.FullName
+                    Add-BinaryCandidate $ex.FullName
+                    $pBins.Add([ordered]@{
+                        name = $bi.name; path = $bi.path; sha256 = $bi.sha256
+                        sig_status = $bi.sig_status; signer = $bi.signer
+                        size_bytes = $bi.size_bytes; mtime_utc = $bi.mtime_utc
+                    })
+                }
+                if ($PeerName -in @("Incogniton", "ixBrowser")) {
+                    foreach ($subP in @("profiles", "browser_profiles", "user_data", "data", "cache")) {
+                        $spd = Join-Path $EntryPath $subP
+                        if (Test-Path -LiteralPath $spd -PathType Container) {
+                            $cnt = @(Get-ChildItem -LiteralPath $spd -Directory -ErrorAction SilentlyContinue).Count
+                            if ($cnt -gt $pProfCount) { $pProfCount = $cnt }
+                        }
+                    }
+                    $mfs = Get-ChildItem -LiteralPath $EntryPath -Recurse -Depth 4 -Filter "manifest.json" -File -ErrorAction SilentlyContinue | Select-Object -First 15
+                    foreach ($mf in $mfs) {
+                        if (Test-IsDeniedPrivacyPath $mf.FullName) { continue }
+                        $mj = Read-SafeJsonFile $mf.FullName 262144
+                        if ($null -eq $mj) { continue }
+                        $pExts.Add([ordered]@{
+                            name        = [string](Get-SafeProp $mj "name" $mf.Directory.Name)
+                            version     = [string](Get-SafeProp $mj "version" "")
+                            permissions = @((Get-SafeProp $mj "permissions" @()) | Select-Object -First 10)
+                            mtime_utc   = Get-SafeIsoUtc $mf.LastWriteTimeUtc
+                        })
+                    }
+                }
+            }
+        } catch {}
+        $peerAntiDetects.Add([ordered]@{
+            name          = $PeerName
+            profile_tag   = $ProfileTag
+            path          = $EntryPath
+            profile_count = $pProfCount
+            binaries      = @($pBins.ToArray())
+            extensions    = @($pExts.ToArray())
+        })
+    }
+
     $peers = @(
         @{ Name = "Dolphin Anty"; Paths = @("AppData\Roaming\dolphin_anty", "AppData\Local\Programs\dolphin_anty", "ProgramFiles:Dolphin Anty") },
         @{ Name = "GoLogin";      Paths = @("AppData\Roaming\GoLogin", "AppData\Local\Programs\GoLogin", ".gologin") },
         @{ Name = "Multilogin";   Paths = @("AppData\Local\Multilogin", ".multiloginapp.com", "ProgramFiles:Multilogin") },
-        @{ Name = "Incogniton";   Paths = @("AppData\Roaming\Incogniton", "AppData\Local\Programs\Incogniton") }
+        @{ Name = "Incogniton";   Paths = @("AppData\Local\Programs\incogniton", "AppData\Roaming\Incogniton", "AppData\Local\Incogniton", "ProgramFiles:Incogniton") },
+        @{ Name = "ixBrowser";    Paths = @("AppData\Local\Programs\ixBrowser*", "AppData\Roaming\ixBrowser*", "AppData\Local\ixBrowser*", "ProgramFiles:ixBrowser*") }
     )
     $peerSeen = @{}
     foreach ($pr in $peers) {
+        if (-not (Test-Budget $mw)) { $adsTimedOut = $true; break }
         foreach ($rel in $pr.Paths) {
             if ($rel.StartsWith("ProgramFiles:")) {
                 $sub = $rel.Substring(13)
                 foreach ($pf in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
-                    if ([string]::IsNullOrWhiteSpace($pf)) { continue }
-                    $cand = Join-Path $pf $sub
-                    if ((Test-Path -LiteralPath $cand) -and (-not $peerSeen.ContainsKey($pr.Name + "|" + $cand))) {
-                        $peerSeen[$pr.Name + "|" + $cand] = $true
-                        $peerAntiDetects.Add([ordered]@{ name = $pr.Name; profile_tag = "[SYSTEM]"; path = $cand })
+                    if ([string]::IsNullOrWhiteSpace($pf) -or -not (Test-Path -LiteralPath $pf)) { continue }
+                    if ($sub -match '\*') {
+                        $dirHits = @(Get-ChildItem -LiteralPath $pf -Directory -Filter $sub -ErrorAction SilentlyContinue | Select-Object -First 6)
+                        foreach ($mc in $dirHits) {
+                            $key = $pr.Name + "|" + $mc.FullName.ToLowerInvariant()
+                            if (-not $peerSeen.ContainsKey($key)) {
+                                $peerSeen[$key] = $true
+                                Add-PeerAntiDetectEntry -PeerName $pr.Name -ProfileTag "[SYSTEM]" -EntryPath $mc.FullName
+                            }
+                        }
+                    } else {
+                        $cand = Join-Path $pf $sub
+                        $key = $pr.Name + "|" + $cand.ToLowerInvariant()
+                        if ((Test-Path -LiteralPath $cand) -and (-not $peerSeen.ContainsKey($key))) {
+                            $peerSeen[$key] = $true
+                            Add-PeerAntiDetectEntry -PeerName $pr.Name -ProfileTag "[SYSTEM]" -EntryPath $cand
+                        }
                     }
                 }
             } else {
                 foreach ($rp in $readableProfiles) {
-                    $cand = Join-Path $rp.raw_path $rel
-                    if ((Test-Path -LiteralPath $cand) -and (-not $peerSeen.ContainsKey($pr.Name + "|" + $cand))) {
-                        $peerSeen[$pr.Name + "|" + $cand] = $true
-                        $peerAntiDetects.Add([ordered]@{ name = $pr.Name; profile_tag = $rp.tag; path = $cand })
+                    if ($rel -match '\*') {
+                        $parentRel = Split-Path -Path $rel -Parent
+                        $pat = Split-Path -Path $rel -Leaf
+                        $parentDir = Join-Path $rp.raw_path $parentRel
+                        if (-not (Test-Path -LiteralPath $parentDir)) { continue }
+                        $dirHits = @(Get-ChildItem -LiteralPath $parentDir -Directory -Filter $pat -ErrorAction SilentlyContinue | Select-Object -First 6)
+                        foreach ($mc in $dirHits) {
+                            $key = $pr.Name + "|" + $mc.FullName.ToLowerInvariant()
+                            if (-not $peerSeen.ContainsKey($key)) {
+                                $peerSeen[$key] = $true
+                                Add-PeerAntiDetectEntry -PeerName $pr.Name -ProfileTag $rp.tag -EntryPath $mc.FullName
+                            }
+                        }
+                    } else {
+                        $cand = Join-Path $rp.raw_path $rel
+                        $key = $pr.Name + "|" + $cand.ToLowerInvariant()
+                        if ((Test-Path -LiteralPath $cand) -and (-not $peerSeen.ContainsKey($key))) {
+                            $peerSeen[$key] = $true
+                            Add-PeerAntiDetectEntry -PeerName $pr.Name -ProfileTag $rp.tag -EntryPath $cand
+                        }
                     }
                 }
             }
         }
     }
+    # Check Downloads / Desktop for portable or installer executables of Incogniton / ixBrowser
+    foreach ($rp in $readableProfiles) {
+        foreach ($subD in @("Downloads", "Desktop")) {
+            $dd = Join-Path $rp.raw_path $subD
+            if (-not (Test-Path -LiteralPath $dd)) { continue }
+            $insts = @(Get-ChildItem -LiteralPath $dd -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.Extension -ieq ".exe" -and $_.Name -match '(?i)(incogniton|ixbrowser)' } | Select-Object -First 8)
+            foreach ($ins in $insts) {
+                $pNm = if ($ins.Name -match '(?i)ixbrowser') { "ixBrowser" } else { "Incogniton" }
+                $key = $pNm + "|" + $ins.FullName.ToLowerInvariant()
+                if (-not $peerSeen.ContainsKey($key)) {
+                    $peerSeen[$key] = $true
+                    Add-PeerAntiDetectEntry -PeerName $pNm -ProfileTag $rp.tag -EntryPath $ins.FullName
+                }
+            }
+        }
+    }
 
-    Add-AccessAudit -Module "adspower_forensics" -Status "GRANTED" -Scope "AdsPower Global & peer anti-detect metadata" -Reason "Read-only manifest/binary/log scan (zero cookies/storage/API keys)."
-    $adsRecStatus = "GRANTED"
+    $adsRecStatus = if ($adsTimedOut) { "TIMEOUT_SKIPPED" } else { "GRANTED" }
+    Add-AccessAudit -Module "adspower_forensics" -Status $adsRecStatus -Scope "AdsPower Global & peer anti-detect metadata" -Reason $(if ($adsTimedOut) { "Module budget reached before completion." } else { "Read-only manifest/binary/log scan (zero cookies/storage/API keys)." })
 } else {
     $adsRecStatus = "SKIPPED_BY_USER"
     Add-AccessAudit -Module "adspower_forensics" -Status "SKIPPED_BY_USER" -Scope "AdsPower metadata" -Reason "Skipped by user consent choice."
@@ -1294,7 +1489,12 @@ if ($script:PreFlight.consent.browsers) {
 $adsFlags = 0
 if ($localApi50325.listening) { $adsFlags++ }
 foreach ($b in $adsBinaries) { if ($b.sig_status -ne "Valid") { $adsFlags++ } }
-$adsStatus = if ($adsFlags -gt 0 -or $adsExtensions.Count -gt 0 -or $adsRpaItems.Count -gt 0) { "review" } else { "clean" }
+foreach ($pa in $peerAntiDetects) {
+    foreach ($pb in @((Get-SafeProp $pa "binaries" @()))) {
+        if ((Get-SafeProp $pb "sig_status" "") -ne "Valid") { $adsFlags++ }
+    }
+}
+$adsStatus = if ($adsFlags -gt 0 -or $adsExtensions.Count -gt 0 -or $adsRpaItems.Count -gt 0 -or $peerAntiDetects.Count -gt 0) { "review" } else { "clean" }
 $adspowerForensics = [ordered]@{
     status            = $adsStatus
     installed         = $adsInstalled
@@ -1320,6 +1520,7 @@ $hijackedLinks = New-Object System.Collections.Generic.List[object]
 $devModeProfiles = New-Object System.Collections.Generic.List[string]
 $highRiskExt = 0
 $brErr = 0
+$brTimedOut = $false
 
 function Resolve-ManifestName {
     param([string]$ExtDir, [string]$RawName)
@@ -1352,7 +1553,7 @@ if ($script:PreFlight.consent.browsers) {
     $seenExt = @{}
 
     foreach ($rp in $readableProfiles) {
-        if (-not (Test-Budget $mw)) { break }
+        if (-not (Test-Budget $mw)) { $brTimedOut = $true; break }
         foreach ($bs in $chromiumSpecs) {
             $ud = Join-Path $rp.raw_path $bs.Rel
             if (-not (Test-Path -LiteralPath $ud)) { continue }
@@ -1364,7 +1565,7 @@ if ($script:PreFlight.consent.browsers) {
                 $profDirs = @($cands | ForEach-Object { $_.FullName })
             }
             foreach ($pdir in $profDirs) {
-                if (-not (Test-Budget $mw)) { break }
+                if (-not (Test-Budget $mw)) { $brTimedOut = $true; break }
                 $profLabel = [System.IO.Path]::GetFileName($pdir)
                 # Read ONLY Preferences & Secure Preferences -> extensions.settings & extensions.ui.developer_mode
                 $devMode = $false
@@ -1514,7 +1715,8 @@ if ($script:PreFlight.consent.browsers) {
         }
         if ($env:ProgramData) { $scDirs.Add((Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs")) }
         foreach ($sd in $scDirs) {
-            if (-not (Test-Budget $mw) -or -not (Test-Path -LiteralPath $sd)) { continue }
+            if (-not (Test-Budget $mw)) { $brTimedOut = $true; break }
+            if (-not (Test-Path -LiteralPath $sd)) { continue }
             $lnks = Get-ChildItem -LiteralPath $sd -Filter "*.lnk" -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 80
             foreach ($lk in $lnks) {
                 if ($hijackedLinks.Count -ge 50) { break }
@@ -1533,8 +1735,8 @@ if ($script:PreFlight.consent.browsers) {
             }
         }
     }
-    Add-AccessAudit -Module "browser_supply_chain" -Status "GRANTED" -Scope "Chrome/Edge/Brave/Opera/Firefox + shortcuts" -Reason "Read ONLY Preferences/Secure Preferences extensions.settings & manifest.json (0 cookies/logins)."
-    $brRecStatus = "GRANTED"
+    $brRecStatus = if ($brTimedOut) { "TIMEOUT_SKIPPED" } else { "GRANTED" }
+    Add-AccessAudit -Module "browser_supply_chain" -Status $brRecStatus -Scope "Chrome/Edge/Brave/Opera/Firefox + shortcuts" -Reason $(if ($brTimedOut) { "Module budget reached before all browser profiles completed." } else { "Read ONLY Preferences/Secure Preferences extensions.settings & manifest.json (0 cookies/logins)." })
 } else {
     $brRecStatus = "SKIPPED_BY_USER"
     Add-AccessAudit -Module "browser_supply_chain" -Status "SKIPPED_BY_USER" -Scope "Browser extensions" -Reason "Skipped by user consent choice."
@@ -1561,18 +1763,20 @@ $binResults = New-Object System.Collections.Generic.List[object]
 $unsignedCount = 0
 $packedCount = 0
 $binErr = 0
+$binTimedOut = $false
 
 if ($script:PreFlight.consent.static_iocs) {
-    # Prioritize high-signal names first (gcapi.dll, python3*.dll, Set_up*, Temp/Downloads)
+    # Prioritize high-signal names first (gcapi.dll, python3*.dll, Set_up*, AnyDesk/ixBrowser/Incogniton, Temp/Downloads)
     $sortedCands = @($script:BinaryCandidates | Sort-Object {
         if ($_ -match '(?i)(gcapi\.dll|python3\d*\.dll|set_up)') { 0 }
+        elseif ($_ -match '(?i)(anydesk|ixbrowser|incogniton)') { 1 }
         elseif ($_ -match '(?i)\\(Temp|Downloads|Public)\\') { 1 }
         elseif ($_ -match '(?i)\\AppData\\') { 2 }
         else { 3 }
-    } | Select-Object -First 40)
+    } | Select-Object -First 60)
 
     foreach ($bp in $sortedCands) {
-        if (-not (Test-Budget $mw)) { break }
+        if (-not (Test-Budget $mw)) { $binTimedOut = $true; break }
         if (-not (Test-Path -LiteralPath $bp)) { continue }
         $bi = Get-BinaryStaticInfo -FilePath $bp
         if ($bi.read_error -and $bi.read_error -ne "denied_privacy_filter") { $binErr++ }
@@ -1590,8 +1794,8 @@ if ($script:PreFlight.consent.static_iocs) {
         $bi["risk_level"] = if ((-not $isSignedValid -and ($bi.is_packed -or $bp -match '(?i)\\(Temp|Public)\\' -or $bi.name -match '(?i)^(python3\d*\.dll|set_up|gcapi\.dll)')) -or $binFlags.Count -ge 3) { "high" } elseif (-not $isSignedValid -or $bi.is_packed) { "medium" } else { "low" }
         $binResults.Add($bi)
     }
-    Add-AccessAudit -Module "binary_static_triage" -Status "GRANTED" -Scope "Top $($binResults.Count) unsigned/recent binaries" -Reason "Read-only FileShare.ReadWrite SHA-256, PE, entropy, Authenticode, Zone.Identifier."
-    $binRecStatus = "GRANTED"
+    $binRecStatus = if ($binTimedOut) { "TIMEOUT_SKIPPED" } else { "GRANTED" }
+    Add-AccessAudit -Module "binary_static_triage" -Status $binRecStatus -Scope "Top $($binResults.Count) unsigned/recent binaries" -Reason $(if ($binTimedOut) { "Module budget reached before all binary candidates completed." } else { "Read-only FileShare.ReadWrite SHA-256, PE, entropy, Authenticode, Zone.Identifier." })
 } else {
     $binRecStatus = "SKIPPED_BY_USER"
     Add-AccessAudit -Module "binary_static_triage" -Status "SKIPPED_BY_USER" -Scope "Binary static triage" -Reason "Skipped by user consent choice."
@@ -1618,6 +1822,7 @@ Write-Step -Idx 6 -Name "Script Static IOCs (4KB/2KB)" -Status "RUN"
 $scriptResults = New-Object System.Collections.Generic.List[object]
 $highScripts = 0
 $scrErr = 0
+$scrTimedOut = $false
 
 if ($script:PreFlight.consent.static_iocs) {
     # Ensure %TEMP% *.tmp.js are queued
@@ -1654,7 +1859,7 @@ if ($script:PreFlight.consent.static_iocs) {
     } | Select-Object -First 50)
 
     foreach ($sp in $scrCands) {
-        if (-not (Test-Budget $mw)) { break }
+        if (-not (Test-Budget $mw)) { $scrTimedOut = $true; break }
         if (-not (Test-Path -LiteralPath $sp) -or (Test-IsDeniedPrivacyPath $sp)) { continue }
         $fs = $null
         try {
@@ -1721,8 +1926,8 @@ if ($script:PreFlight.consent.static_iocs) {
             if ($null -ne $fs) { $fs.Dispose() }
         }
     }
-    Add-AccessAudit -Module "script_static_iocs" -Status "GRANTED" -Scope "Top $($scriptResults.Count) scripts (head 4KB + tail 2KB)" -Reason "Static read-only IOC triage; secrets redacted; zero execution."
-    $scrRecStatus = "GRANTED"
+    $scrRecStatus = if ($scrTimedOut) { "TIMEOUT_SKIPPED" } else { "GRANTED" }
+    Add-AccessAudit -Module "script_static_iocs" -Status $scrRecStatus -Scope "Top $($scriptResults.Count) scripts (head 4KB + tail 2KB)" -Reason $(if ($scrTimedOut) { "Module budget reached before all script candidates completed." } else { "Static read-only IOC triage; secrets redacted; zero execution." })
 } else {
     $scrRecStatus = "SKIPPED_BY_USER"
     Add-AccessAudit -Module "script_static_iocs" -Status "SKIPPED_BY_USER" -Scope "Static script IOCs" -Reason "Skipped by user consent choice."
@@ -1752,6 +1957,7 @@ $zoneAds = New-Object System.Collections.Generic.List[object]
 $pfStatus = "GRANTED"
 $bamStatus = "GRANTED"
 $exErr = 0
+$exTimedOut = $false
 
 # Prefetch (last 21 days, cap 150)
 $pfDir = Join-Path $script:SystemRoot "Prefetch"
@@ -1775,7 +1981,8 @@ $bamRoot = "HKLM:\SYSTEM\CurrentControlSet\Services\bam\State\UserSettings"
 try {
     $bamUsers = Get-ChildItem -LiteralPath $bamRoot -ErrorAction Stop
     foreach ($bu in $bamUsers) {
-        if (-not (Test-Budget $mw) -or $bamList.Count -ge 150) { break }
+        if (-not (Test-Budget $mw)) { $exTimedOut = $true; break }
+        if ($bamList.Count -ge 150) { break }
         $sidKey = [string]$bu.PSChildName
         $uTag = if ($script:SidToTagMap.ContainsKey($sidKey)) { $script:SidToTagMap[$sidKey] } else { "[SID_" + (Get-ShortHash4 $sidKey) + "]" }
         $props = Get-ItemProperty -LiteralPath $bu.PSPath -ErrorAction SilentlyContinue
@@ -1896,7 +2103,7 @@ foreach ($zt in $script:ZoneTargets) {
     }
 }
 
-$exAccess = if ($pfStatus -eq "NEEDS_ADMIN" -or $bamStatus -eq "NEEDS_ADMIN") { "NEEDS_ADMIN" } elseif ($pfStatus -ne "GRANTED" -or $bamStatus -ne "GRANTED") { "PARTIAL" } else { "GRANTED" }
+$exAccess = if ($exTimedOut) { "TIMEOUT_SKIPPED" } elseif ($pfStatus -eq "NEEDS_ADMIN" -or $bamStatus -eq "NEEDS_ADMIN") { "NEEDS_ADMIN" } elseif ($pfStatus -ne "GRANTED" -or $bamStatus -ne "GRANTED") { "PARTIAL" } else { "GRANTED" }
 Add-AccessAudit -Module "execution_artifacts" -Status $exAccess -Scope "Prefetch ($pfStatus), BAM ($bamStatus), AppSwitched, RunMRU, Recent LNK" -Reason $(if ($exAccess -eq "GRANTED") { "All execution artifact sources read." } else { "Prefetch and/or BAM require Administrator elevation." })
 $executionArtifacts = [ordered]@{
     status          = if ($exAccess -eq "NEEDS_ADMIN") { "review" } else { "clean" }
@@ -1976,11 +2183,14 @@ $defenderAudit = [ordered]@{
     detections      = @($defDetections.ToArray())
 }
 
-# Malwarebytes MBAMService JSON metadata ONLY (NEVER read .quar / .data!)
+# Malwarebytes MBAMService JSON & .log metadata ONLY (NEVER read .quar / .data payloads!)
+$mbamWatch = [System.Diagnostics.Stopwatch]::StartNew()
 $mbamBase = Join-Path $env:ProgramData "Malwarebytes\MBAMService"
 $mbamInstalled = (Test-Path -LiteralPath $mbamBase)
 $mbamAccess = "GRANTED"
+$mbamTimedOut = $false
 $mbamEntries = New-Object System.Collections.Generic.List[object]
+$mbamLogLines = New-Object System.Collections.Generic.List[object]
 $mbamErr = 0
 if ($mbamInstalled) {
     $mbamSubDirs = @("ScanResults", "RtpDetections", "MwacDetections", "ArwDetections", "Quarantine")
@@ -1990,7 +2200,8 @@ if ($mbamInstalled) {
         try {
             $jFiles = Get-ChildItem -LiteralPath $sd -Filter "*.json" -File -ErrorAction Stop | Where-Object { $_.Extension -ieq ".json" } | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 25
             foreach ($jf in $jFiles) {
-                if (-not (Test-Budget $mw) -or $mbamEntries.Count -ge 60) { break }
+                if (-not (Test-Budget $mbamWatch)) { $mbamTimedOut = $true; break }
+                if ($mbamEntries.Count -ge 60) { break }
                 if (Test-IsDeniedPrivacyPath $jf.FullName) { continue }
                 $mj = Read-SafeJsonFile $jf.FullName 1048576
                 if ($null -eq $mj) { continue }
@@ -2020,19 +2231,52 @@ if ($mbamInstalled) {
             $mbamErr++
         }
     }
+    # Also scan MBAMService\logs\*.log (sanitized detection/threat summary lines ONLY; zero quarantine payloads!)
+    $mbamLogDir = Join-Path $mbamBase "logs"
+    if (Test-Path -LiteralPath $mbamLogDir) {
+        try {
+            $lFiles = Get-ChildItem -LiteralPath $mbamLogDir -Filter "*.log" -File -ErrorAction Stop | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 6
+            foreach ($lf in $lFiles) {
+                if (-not (Test-Budget $mbamWatch)) { $mbamTimedOut = $true; break }
+                if ($mbamLogLines.Count -ge 40) { break }
+                if (Test-IsDeniedPrivacyPath $lf.FullName) { continue }
+                try {
+                    $tail = Get-Content -LiteralPath $lf.FullName -Tail 200 -ErrorAction Stop
+                    $hits = @($tail | Where-Object { $_ -match '(?i)(threat|detect|quarantin|malware|pup\.|trojan|stealer|threatsDetected|scan.*complete)' } | Select-Object -Last 10)
+                    foreach ($hl in $hits) {
+                        if ($mbamLogLines.Count -ge 40) { break }
+                        $s = [string]$hl
+                        if ($s.Length -gt 220) { $s = $s.Substring(0, 220) }
+                        $mbamLogLines.Add([ordered]@{
+                            log_file  = [string]$lf.Name
+                            mtime_utc = Get-SafeIsoUtc $lf.LastWriteTimeUtc
+                            line      = (Redact-Text -Value $s)
+                        })
+                    }
+                } catch { $mbamErr++ }
+            }
+        } catch {
+            if ($mbamAccess -eq "GRANTED") { $mbamAccess = if (-not $script:IsAdmin) { "NEEDS_ADMIN" } else { "PARTIAL" } }
+            $mbamErr++
+        }
+    }
+    if ($mbamTimedOut) { $mbamAccess = "TIMEOUT_SKIPPED" }
 }
 $mbamAlertCnt = @($mbamEntries | Where-Object { $_.threats_cnt -gt 0 -or $_.category -ne "ScanResults" }).Count
 $mbamLogs = [ordered]@{
-    status    = if ($mbamAlertCnt -gt 0) { "alert" } elseif ($mbamAccess -eq "NEEDS_ADMIN") { "review" } else { "clean" }
-    installed = $mbamInstalled
-    access    = $mbamAccess
-    count     = $mbamEntries.Count
-    items     = @($mbamEntries.ToArray())
+    status      = if ($mbamAlertCnt -gt 0) { "alert" } elseif ($mbamAccess -in @("NEEDS_ADMIN", "TIMEOUT_SKIPPED") -or $mbamLogLines.Count -gt 0) { "review" } else { "clean" }
+    installed   = $mbamInstalled
+    access      = $mbamAccess
+    count       = $mbamEntries.Count
+    log_count   = $mbamLogLines.Count
+    items       = @($mbamEntries.ToArray())
+    log_entries = @($mbamLogLines.ToArray())
 }
-Add-AccessAudit -Module "defender_audit" -Status $(if ($defErr -gt 0 -and -not $script:IsAdmin) { "PARTIAL" } else { "GRANTED" }) -Scope "Defender threats, detections, exclusions" -Reason "Read via Get-MpPreference/Threat/Detection."
-Add-AccessAudit -Module "mbam_logs" -Status $mbamAccess -Scope "MBAMService JSON metadata only (0 .quar/.data)" -Reason $(if (-not $mbamInstalled) { "Malwarebytes not installed." } elseif ($mbamAccess -eq "NEEDS_ADMIN") { "MBAMService directory ACL denied; run as Admin." } else { "JSON metadata read safely." })
-Set-ModuleReceipt -ModuleId "defender_audit" -Status "GRANTED" -FoundCount ($defThreats.Count + $exclCount) -ErrorCount $defErr -ElapsedMs $mw.ElapsedMilliseconds
-Set-ModuleReceipt -ModuleId "mbam_logs" -Status $mbamAccess -FoundCount $mbamEntries.Count -ErrorCount $mbamErr -ElapsedMs 0
+$defRecStatus = if ($defErr -gt 0 -and -not $script:IsAdmin) { "PARTIAL" } else { "GRANTED" }
+Add-AccessAudit -Module "defender_audit" -Status $defRecStatus -Scope "Defender threats, detections, exclusions" -Reason "Read via Get-MpPreference/Threat/Detection."
+Add-AccessAudit -Module "mbam_logs" -Status $mbamAccess -Scope "MBAMService JSON + logs/*.log metadata only (0 .quar/.data)" -Reason $(if ($mbamTimedOut) { "Module budget reached before MBAM scan completed." } elseif (-not $mbamInstalled) { "Malwarebytes not installed." } elseif ($mbamAccess -eq "NEEDS_ADMIN") { "MBAMService directory ACL denied; run as Admin." } else { "JSON & log metadata read safely." })
+Set-ModuleReceipt -ModuleId "defender_audit" -Status $defRecStatus -FoundCount ($defThreats.Count + $exclCount) -ErrorCount $defErr -ElapsedMs $mw.ElapsedMilliseconds
+Set-ModuleReceipt -ModuleId "mbam_logs" -Status $mbamAccess -FoundCount ($mbamEntries.Count + $mbamLogLines.Count) -ErrorCount $mbamErr -ElapsedMs $mbamWatch.ElapsedMilliseconds
 Write-Step -Idx 8 -Name "Defender & Malwarebytes Metadata" -Status $(if ($defStatus -eq "alert") { "ALRT" } elseif ($mbamAccess -eq "NEEDS_ADMIN") { "ADMIN" } else { "OK" }) -Note "Threats=$($defThreats.Count), Excl=$exclCount, MBAM=$($mbamEntries.Count)"
 
 # ==============================================================================
@@ -2055,6 +2299,66 @@ $bitsStatus = "GRANTED"
 $hostsOverrides = New-Object System.Collections.Generic.List[string]
 $suspPersCount = 0
 $persErr = 0
+$persTimedOut = $false
+$script:SigCache = @{}
+
+function Get-ExePathFromCommand {
+    param([string]$Cmd)
+    if ([string]::IsNullOrWhiteSpace($Cmd)) { return "" }
+    $t = [Environment]::ExpandEnvironmentVariables($Cmd.Trim())
+    if ($t.StartsWith('"')) {
+        $endQ = $t.IndexOf('"', 1)
+        if ($endQ -gt 1) { return $t.Substring(1, $endQ - 1) }
+    }
+    if ($t -match '^([A-Za-z]:\\.+?\.(?:exe|dll|sys|com))(?:\s|$)') {
+        return $Matches[1]
+    }
+    $sp = $t.IndexOf(' ')
+    if ($sp -gt 0) { return $t.Substring(0, $sp) }
+    return $t
+}
+
+function Get-CachedSigMeta {
+    param([string]$ExePath)
+    if ([string]::IsNullOrWhiteSpace($ExePath)) { return @{ status = ""; signer = "" } }
+    $k = $ExePath.ToLowerInvariant()
+    if ($script:SigCache.ContainsKey($k)) { return $script:SigCache[$k] }
+    $meta = @{ status = "Missing"; signer = "" }
+    if (Test-Path -LiteralPath $ExePath -PathType Leaf) {
+        try {
+            $sigObj = Get-AuthenticodeSignature -LiteralPath $ExePath -ErrorAction Stop
+            $meta.status = [string]$sigObj.Status
+            if ($sigObj.SignerCertificate) {
+                $subj = [string]$sigObj.SignerCertificate.Subject
+                $meta.signer = if ($subj -match 'CN=([^,]+)') { $Matches[1].Trim() } else { $subj }
+            }
+        } catch { $meta.status = "Unreadable" }
+    }
+    $script:SigCache[$k] = $meta
+    return $meta
+}
+
+function Get-BenignPersistenceReason {
+    param([string]$Command, [string]$ServiceName = "")
+    $exe = Get-ExePathFromCommand -Cmd $Command
+    if ([string]::IsNullOrWhiteSpace($exe)) { return "" }
+    # 1. Official Microsoft Defender services (WinDefend / MDCoreSvc)
+    if ($ServiceName -in @("WinDefend", "MDCoreSvc") -and $exe -match '(?i)^[A-Z]:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\[^\\]+\\(MsMpEng|MpDefenderCoreService)\.exe$') {
+        $sm = Get-CachedSigMeta -ExePath $exe
+        if ($sm.status -eq "Valid" -and (Is-MicrosoftPublisher $sm.signer)) { return "benign_signed_ms_defender" }
+    }
+    # 2. Official Microsoft Teams Store app
+    if ($exe -match '(?i)\\AppData\\Local\\Microsoft\\WindowsApps\\MSTeams_[^\\]+\\ms-teams\.exe$') {
+        $sm = Get-CachedSigMeta -ExePath $exe
+        if ($sm.status -eq "Valid" -and (Is-MicrosoftPublisher $sm.signer)) { return "benign_signed_ms_teams" }
+    }
+    # 3. Official Canva desktop
+    if ($exe -match '(?i)\\AppData\\Local\\Programs\\Canva\\Canva\.exe$') {
+        $sm = Get-CachedSigMeta -ExePath $exe
+        if ($sm.status -eq "Valid" -and $sm.signer -match '(?i)Canva') { return "benign_signed_canva" }
+    }
+    return ""
+}
 
 $suspPathRe = '(?i)(\\Temp\\|\\AppData\\|\\ProgramData\\|\\Users\\Public\\|powershell|wscript|cscript|mshta|rundll32|regsvr32|cmd\.exe\s*/c)'
 
@@ -2073,9 +2377,10 @@ foreach ($rp in $stdRunPaths) {
     foreach ($p in $props.PSObject.Properties) {
         if ($p.Name -match '^PS(Path|ParentPath|ChildName|Drive|Provider)$') { continue }
         $cmd = [string]$p.Value
-        $isSusp = ($cmd -match $suspPathRe)
+        $benignReason = Get-BenignPersistenceReason -Command $cmd
+        $isSusp = ($cmd -match $suspPathRe) -and (-not $benignReason)
         if ($isSusp) { $suspPersCount++ }
-        $runKeys.Add([ordered]@{ hive = $rp; name = [string]$p.Name; command = $cmd; suspicious = $isSusp })
+        $runKeys.Add([ordered]@{ hive = $rp; name = [string]$p.Name; command = $cmd; suspicious = $isSusp; allowlist_reason = $benignReason })
     }
 }
 
@@ -2099,9 +2404,10 @@ try {
     foreach ($sv in $svcs) {
         $pn = [string]$sv.PathName
         if ($pn -match '(?i)\\Windows\\(System32|SysWOW64|servicing|WinSxS)\\' -and $pn -notmatch $suspPathRe) { continue }
-        $isSusp = ($pn -match $suspPathRe)
+        $benignReason = Get-BenignPersistenceReason -Command $pn -ServiceName ([string]$sv.Name)
+        $isSusp = ($pn -match $suspPathRe) -and (-not $benignReason)
         if ($isSusp) { $suspPersCount++ }
-        $nonMsServices.Add([ordered]@{ name = [string]$sv.Name; display_name = [string]$sv.DisplayName; state = [string]$sv.State; path = $pn; suspicious = $isSusp })
+        $nonMsServices.Add([ordered]@{ name = [string]$sv.Name; display_name = [string]$sv.DisplayName; state = [string]$sv.State; path = $pn; suspicious = $isSusp; allowlist_reason = $benignReason })
         if ($nonMsServices.Count -ge 40) { break }
     }
 } catch { $persErr++ }
@@ -2110,7 +2416,7 @@ try {
 try {
     $tasks = Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskPath -notmatch '^\\Microsoft\\' } | Select-Object -First 35
     foreach ($tk in $tasks) {
-        if (-not (Test-Budget $mw)) { break }
+        if (-not (Test-Budget $mw)) { $persTimedOut = $true; break }
         $xmlTxt = ""
         try { $xmlTxt = Export-ScheduledTask -TaskName $tk.TaskName -TaskPath $tk.TaskPath -ErrorAction Stop } catch {}
         $isHidden = $false
@@ -2155,9 +2461,18 @@ foreach ($cls in @("__EventFilter", "__EventConsumer", "__FilterToConsumerBindin
             if ($cls -eq "__EventFilter") { $detail = [string](Get-SafeProp $ob "Query" "") }
             elseif ($cls -eq "__EventConsumer") { $detail = [string](Get-SafeProp $ob "CommandLineTemplate" (Get-SafeProp $ob "ScriptText" "")) }
             else { $detail = [string](Get-SafeProp $ob "Filter" "") + " -> " + [string](Get-SafeProp $ob "Consumer" "") }
-            $suspWmi = ($nm -notmatch '^SCM Event Log')
+            $scmFilterRx = '(?i)(^SCM Event Log\s*(Filter|Consumer)?$|NTEventLogEventConsumer\s*[.(]\s*Name\s*=\s*"SCM Event Log Consumer"|__EventFilter\s*[.(]\s*Name\s*=\s*"SCM Event Log Filter")'
+            $isScmBenign = $false
+            if ($cls -eq "__FilterToConsumerBinding") {
+                $fProp = [string](Get-SafeProp $ob "Filter" "")
+                $cProp = [string](Get-SafeProp $ob "Consumer" "")
+                $isScmBenign = (($fProp -match '(?i)SCM Event Log Filter') -and ($cProp -match '(?i)SCM Event Log Consumer'))
+            } else {
+                $isScmBenign = ($nm -match $scmFilterRx)
+            }
+            $suspWmi = (-not $isScmBenign)
             if ($suspWmi) { $suspPersCount++ }
-            $wmiSubs.Add([ordered]@{ class = $cls; name = $nm; detail = $detail; suspicious = $suspWmi })
+            $wmiSubs.Add([ordered]@{ class = $cls; name = $nm; detail = $detail; suspicious = $suspWmi; allowlist_reason = if ($isScmBenign) { "benign_windows_scm_wmi" } else { "" } })
         }
     } catch {}
 }
@@ -2217,7 +2532,7 @@ try {
 
 # HKCU (+ mounted HKU) CLSID hijacks pointing to Temp/AppData/ProgramData/Public
 foreach ($hv in $regHivesToScan) {
-    if (-not (Test-Budget $mw)) { break }
+    if (-not (Test-Budget $mw)) { $persTimedOut = $true; break }
     $clsidRoot = "$hv\Software\Classes\CLSID"
     if (-not (Test-Path -LiteralPath $clsidRoot)) { continue }
     $clsids = Get-ChildItem -LiteralPath $clsidRoot -ErrorAction SilentlyContinue | Select-Object -First 150
@@ -2261,7 +2576,7 @@ if (Test-Path -LiteralPath $hostsFile) {
     } catch {}
 }
 
-$persAccess = if ($bitsStatus -eq "NEEDS_ADMIN") { "PARTIAL" } else { "GRANTED" }
+$persAccess = if ($persTimedOut) { "TIMEOUT_SKIPPED" } elseif ($bitsStatus -eq "NEEDS_ADMIN") { "PARTIAL" } else { "GRANTED" }
 Add-AccessAudit -Module "stealth_persistence" -Status $persAccess -Scope "Run/Startup/Services/Tasks XML/WMI/PS-Profiles/Winlogon/IFEO/AppInit/COM/BITS" -Reason $(if ($bitsStatus -eq "NEEDS_ADMIN") { "BITS AllUsers requires Admin; other checks completed." } else { "All persistence checks completed." })
 $stealthPersistence = [ordered]@{
     status           = if ($suspPersCount -gt 0 -or $hostsOverrides.Count -gt 0) { "alert" } else { "clean" }
@@ -2293,6 +2608,7 @@ $trueWakes = 0
 $offHoursWakes = 0
 $secStatus = "ok"
 $evtxErr = 0
+$evTimedOut = $false
 
 function Convert-EvtxRecord {
     param($Evt, [string]$ChannelLabel, [string]$WakeSource = "")
@@ -2320,7 +2636,7 @@ function Convert-EvtxRecord {
 
 if ($script:PreFlight.consent.logs_evtx) {
     # 1. Windows Defender/Operational
-    if (Test-Budget $mw) {
+    if (-not (Test-Budget $mw)) { $evTimedOut = $true } else {
         try {
             $evs = Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-Windows Defender/Operational"; Id = 1116,1117,1118,1119,5001,5007; StartTime = $script:Cutoff21d } -MaxEvents 60 -ErrorAction Stop
             foreach ($ev in $evs) { $evtxEvents.Add((Convert-EvtxRecord $ev "Defender")) }
@@ -2328,7 +2644,7 @@ if ($script:PreFlight.consent.logs_evtx) {
     }
 
     # 2. PowerShell/Operational 4104 (suspicious regex ONLY, sanitized <=200c)
-    if (Test-Budget $mw) {
+    if (-not (Test-Budget $mw)) { $evTimedOut = $true } else {
         try {
             $psRx = '(?i)(downloadstring|from[\s_]?base64|wscript\.shell|telegram\.org/bot|discord\.com/api/webhooks|hidden|-e(?:nc|ncodedcommand)?\b|net\.sockets)'
             $evs = Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-PowerShell/Operational"; Id = 4104; StartTime = $script:Cutoff14d } -MaxEvents 120 -ErrorAction Stop
@@ -2344,7 +2660,7 @@ if ($script:PreFlight.consent.logs_evtx) {
     }
 
     # 3. TaskScheduler/Operational (106,140,141,200)
-    if (Test-Budget $mw) {
+    if (-not (Test-Budget $mw)) { $evTimedOut = $true } else {
         try {
             $evs = Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-TaskScheduler/Operational"; Id = 106,140,141,200; StartTime = $script:Cutoff14d } -MaxEvents 50 -ErrorAction Stop
             foreach ($ev in $evs) { $evtxEvents.Add((Convert-EvtxRecord $ev "TaskScheduler")) }
@@ -2352,7 +2668,7 @@ if ($script:PreFlight.consent.logs_evtx) {
     }
 
     # 4. System: Service Control Manager 7045
-    if (Test-Budget $mw) {
+    if (-not (Test-Budget $mw)) { $evTimedOut = $true } else {
         try {
             $evs = Get-WinEvent -FilterHashtable @{ LogName = "System"; ProviderName = "Service Control Manager"; Id = 7045; StartTime = $script:Cutoff21d } -MaxEvents 40 -ErrorAction Stop
             foreach ($ev in $evs) { $evtxEvents.Add((Convert-EvtxRecord $ev "System/SCM")) }
@@ -2360,7 +2676,7 @@ if ($script:PreFlight.consent.logs_evtx) {
     }
 
     # 5. System: TRUE Power-Troubleshooter ID 1 ONLY + WakeSourceText (NO IsolatedUserMode / FilterManager!)
-    if (Test-Budget $mw) {
+    if (-not (Test-Budget $mw)) { $evTimedOut = $true } else {
         try {
             $evs = Get-WinEvent -FilterHashtable @{ LogName = "System"; ProviderName = "Microsoft-Windows-Power-Troubleshooter"; Id = 1; StartTime = $script:Cutoff21d } -MaxEvents 50 -ErrorAction Stop
             foreach ($ev in $evs) {
@@ -2382,7 +2698,7 @@ if ($script:PreFlight.consent.logs_evtx) {
     }
 
     # 6. System: Kernel-Power (42,107,506,507)
-    if (Test-Budget $mw) {
+    if (-not (Test-Budget $mw)) { $evTimedOut = $true } else {
         try {
             $evs = Get-WinEvent -FilterHashtable @{ LogName = "System"; ProviderName = "Microsoft-Windows-Kernel-Power"; Id = 42,107,506,507; StartTime = $script:Cutoff14d } -MaxEvents 60 -ErrorAction Stop
             foreach ($ev in $evs) { $evtxEvents.Add((Convert-EvtxRecord $ev "Kernel-Power")) }
@@ -2390,23 +2706,23 @@ if ($script:PreFlight.consent.logs_evtx) {
     }
 
     # 7. TerminalServices LSM (21,24,25) & RCM (1149)
-    if (Test-Budget $mw) {
+    if (-not (Test-Budget $mw)) { $evTimedOut = $true } else {
         try {
             $evs = Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational"; Id = 21,24,25; StartTime = $script:Cutoff21d } -MaxEvents 40 -ErrorAction Stop
             foreach ($ev in $evs) { $evtxEvents.Add((Convert-EvtxRecord $ev "RDP-LSM")) }
         } catch {}
     }
-    if (Test-Budget $mw) {
+    if (-not (Test-Budget $mw)) { $evTimedOut = $true } else {
         try {
             $evs = Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational"; Id = 1149; StartTime = $script:Cutoff21d } -MaxEvents 40 -ErrorAction Stop
             foreach ($ev in $evs) { $evtxEvents.Add((Convert-EvtxRecord $ev "RDP-RCM")) }
         } catch {}
     }
 
-    # 8. Security (4698,4720,4732 + 4624/4625 LogonType 3/10)
-    if (Test-Budget $mw) {
+    # 8. Security (4697,4698,4720,4732 + 4624/4625 LogonType 3/10)
+    if (-not (Test-Budget $mw)) { $evTimedOut = $true } else {
         try {
-            $evs = Get-WinEvent -FilterHashtable @{ LogName = "Security"; Id = 4698,4720,4732,4624,4625; StartTime = $script:Cutoff14d } -MaxEvents 120 -ErrorAction Stop
+            $evs = Get-WinEvent -FilterHashtable @{ LogName = "Security"; Id = 4697,4698,4720,4732,4624,4625; StartTime = $script:Cutoff14d } -MaxEvents 120 -ErrorAction Stop
             $keptSec = 0
             foreach ($ev in $evs) {
                 if ($keptSec -ge 60) { break }
@@ -2429,8 +2745,8 @@ if ($script:PreFlight.consent.logs_evtx) {
         }
     }
 
-    $evAccess = if ($secStatus -eq "needs_admin") { "NEEDS_ADMIN" } elseif ($secStatus -eq "disabled") { "PARTIAL" } else { "GRANTED" }
-    Add-AccessAudit -Module "evtx_timeline" -Status $evAccess -Scope "Defender/PS4104/Task/SCM7045/Power-Troubleshooter/Kernel-Power/RDP/Security" -Reason $(if ($secStatus -eq "needs_admin") { "Security log requires Administrator elevation." } else { "Strict Provider+ID EVTX query completed." })
+    $evAccess = if ($evTimedOut) { "TIMEOUT_SKIPPED" } elseif ($secStatus -eq "needs_admin") { "NEEDS_ADMIN" } elseif ($secStatus -eq "disabled") { "PARTIAL" } else { "GRANTED" }
+    Add-AccessAudit -Module "evtx_timeline" -Status $evAccess -Scope "Defender/PS4104/Task/SCM7045/Power-Troubleshooter/Kernel-Power/RDP/Security" -Reason $(if ($evTimedOut) { "Module budget reached before all EVTX channels completed." } elseif ($secStatus -eq "needs_admin") { "Security log requires Administrator elevation." } else { "Strict Provider+ID EVTX query completed." })
 } else {
     $evAccess = "SKIPPED_BY_USER"
     $secStatus = "skipped"
@@ -2467,6 +2783,9 @@ $activeListening = New-Object System.Collections.Generic.List[object]
 $activeOutbound = New-Object System.Collections.Generic.List[object]
 $rdpEnabled = $false
 $netErr = 0
+$netTimedOut = $false
+$anydeskPortable = New-Object System.Collections.Generic.List[object]
+$anydeskIncomingCnt = 0
 
 $rmmPatterns = @("AnyDesk", "TeamViewer", "RustDesk", "ScreenConnect", "Splashtop", "UltraViewer", "Chrome Remote Desktop", "Tailscale", "ZeroTier", "ngrok", "cloudflared", "frp", "chisel")
 $rmmRx = '(?i)(' + (($rmmPatterns | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
@@ -2516,23 +2835,119 @@ foreach ($up in $uninstPaths) {
     }
 }
 
-# AnyDesk traces (sanitized Incoming/Accept lines)
-$adTraceDirs = New-Object System.Collections.Generic.List[string]
-if ($env:ProgramData) { $adTraceDirs.Add((Join-Path $env:ProgramData "AnyDesk")) }
-foreach ($rp in $readableProfiles) { $adTraceDirs.Add((Join-Path $rp.raw_path "AppData\Roaming\AnyDesk")) }
-foreach ($adDir in $adTraceDirs) {
-    if (-not (Test-Path -LiteralPath $adDir)) { continue }
-    foreach ($tf in @("ad.trace", "connection_trace.txt")) {
+# AnyDesk traces: connection_trace.txt (last 80 sessions) + ad.trace / ad_svc.trace (last 60 sanitized lines)
+$adTraceSources = New-Object System.Collections.Generic.List[object]
+if ($env:ProgramData) { $adTraceSources.Add(@{ Tag = "[SYSTEM]"; Dir = (Join-Path $env:ProgramData "AnyDesk") }) }
+foreach ($rp in $readableProfiles) { $adTraceSources.Add(@{ Tag = $rp.tag; Dir = (Join-Path $rp.raw_path "AppData\Roaming\AnyDesk") }) }
+$ctAdded = 0
+$adLogAdded = 0
+$adSeenDir = @{}
+foreach ($src in $adTraceSources) {
+    $adDir = [string]$src.Dir
+    if ([string]::IsNullOrWhiteSpace($adDir) -or -not (Test-Path -LiteralPath $adDir)) { continue }
+    $dk = $adDir.ToLowerInvariant()
+    if ($adSeenDir.ContainsKey($dk)) { continue }
+    $adSeenDir[$dk] = $true
+
+    # 1. connection_trace.txt
+    $ctPath = Join-Path $adDir "connection_trace.txt"
+    if (Test-Path -LiteralPath $ctPath) {
+        try {
+            $ctLines = @(Get-Content -LiteralPath $ctPath -Tail 200 -ErrorAction Stop | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Last 80)
+            foreach ($ln in $ctLines) {
+                if ($ctAdded -ge 80) { break }
+                $rawLn = ([string]$ln).Trim()
+                $direction = if ($rawLn -match '(?i)\bIncoming\b') { "Incoming" } elseif ($rawLn -match '(?i)\bOutgoing\b') { "Outgoing" } else { "Unknown" }
+                $ts = if ($rawLn -match '(\d{4}-\d{2}-\d{2}[T,\s]+\d{2}:\d{2}(?::\d{2})?)') { $Matches[1] } else { "" }
+                $remoteId = if ($rawLn -match '\b(\d{8,12})\b') { $Matches[1] } elseif ($rawLn -match '(?i)\b([A-Za-z0-9._-]+@ad)\b') { "[AD_ALIAS]" } else { "" }
+                if ($direction -eq "Incoming") { $anydeskIncomingCnt++ }
+                # Build sanitized line without leaking local usernames/emails/paths
+                $safeLine = Redact-Text -Value $rawLn
+                $cols = @($rawLn -split '\t+|\s{2,}')
+                if ($cols.Count -ge 4 -and $ts -and $remoteId) {
+                    $safeLine = "$direction | $ts | ID=$remoteId"
+                } elseif ($safeLine.Length -gt 220) {
+                    $safeLine = $safeLine.Substring(0, 220)
+                }
+                $anydeskTraces.Add([ordered]@{
+                    file        = "connection_trace.txt"
+                    profile_tag = [string]$src.Tag
+                    direction   = $direction
+                    timestamp   = $ts
+                    remote_id   = $remoteId
+                    is_incoming = ($direction -eq "Incoming")
+                    line        = $safeLine
+                })
+                $ctAdded++
+            }
+        } catch { $netErr++ }
+    }
+
+    # 2. ad.trace & ad_svc.trace
+    foreach ($tf in @("ad.trace", "ad_svc.trace")) {
         $tp = Join-Path $adDir $tf
         if (-not (Test-Path -LiteralPath $tp)) { continue }
         try {
-            $lines = Get-Content -LiteralPath $tp -Tail 200 -ErrorAction Stop | Where-Object { $_ -match '(?i)(Incoming|Accept|Connection from|Session started|Client-ID)' } | Select-Object -Last 20
+            $lines = @(Get-Content -LiteralPath $tp -Tail 400 -ErrorAction Stop |
+                Where-Object { $_ -match '(?i)(Incoming|Outgoing|Logged in|Session|Accepted|Rejected|Remote ID|client_id|ad\.anynet)' } |
+                Select-Object -Last 30)
             foreach ($ln in $lines) {
-                $s = [string]$ln
-                if ($s.Length -gt 200) { $s = $s.Substring(0, 200) }
-                $anydeskTraces.Add([ordered]@{ file = $tf; line = (Redact-Text -Value $s) })
+                if ($adLogAdded -ge 60) { break }
+                $rawLn = [string]$ln
+                $direction = if ($rawLn -match '(?i)\bIncoming\b') { "Incoming" } elseif ($rawLn -match '(?i)\bOutgoing\b') { "Outgoing" } else { "" }
+                $ts = if ($rawLn -match '(\d{4}-\d{2}-\d{2}[T,\s]+\d{2}:\d{2}(?::\d{2})?)') { $Matches[1] } else { "" }
+                $remoteId = if ($rawLn -match '\b(\d{8,12})\b') { $Matches[1] } else { "" }
+                $s = Redact-Text -Value $rawLn
+                if ($s.Length -gt 220) { $s = $s.Substring(0, 220) }
+                $anydeskTraces.Add([ordered]@{
+                    file        = $tf
+                    profile_tag = [string]$src.Tag
+                    direction   = $direction
+                    timestamp   = $ts
+                    remote_id   = $remoteId
+                    is_incoming = ($direction -eq "Incoming")
+                    line        = $s
+                })
+                $adLogAdded++
             }
-        } catch {}
+        } catch { $netErr++ }
+    }
+}
+
+# Portable AnyDesk*.exe discovery across Downloads/Desktop/Temp
+$adBinSeen = @{}
+foreach ($rp in $readableProfiles) {
+    foreach ($subD in @("Downloads", "Desktop", "AppData\Local\Temp")) {
+        $dd = Join-Path $rp.raw_path $subD
+        if (-not (Test-Path -LiteralPath $dd)) { continue }
+        $exes = @(Get-ChildItem -LiteralPath $dd -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -ieq ".exe" -and $_.Name -match '(?i)anydesk' } | Select-Object -First 8)
+        foreach ($ex in $exes) {
+            $ek = $ex.FullName.ToLowerInvariant()
+            if ($adBinSeen.ContainsKey($ek) -or (Test-IsDeniedPrivacyPath $ex.FullName)) { continue }
+            $adBinSeen[$ek] = $true
+            $bi = Get-BinaryStaticInfo -FilePath $ex.FullName
+            Add-BinaryCandidate $ex.FullName
+            $anydeskPortable.Add([ordered]@{
+                profile_tag = $rp.tag
+                name        = $bi.name
+                path        = $bi.path
+                size_bytes  = $bi.size_bytes
+                mtime_utc   = $bi.mtime_utc
+                sha256      = $bi.sha256
+                sig_status  = $bi.sig_status
+                signer      = $bi.signer
+            })
+            $rmmKey = "portable|" + $ek
+            if (-not $rmmSeen.ContainsKey($rmmKey)) {
+                $rmmSeen[$rmmKey] = $true
+                $rmmFound.Add([ordered]@{
+                    tool   = "AnyDesk (portable)"
+                    source = "portable_exe"
+                    detail = "$($bi.name) | $($bi.sig_status)"
+                })
+            }
+        }
     }
 }
 
@@ -2563,7 +2978,8 @@ try { $portProxy = ((netsh interface portproxy show all 2>$null) -join " ").Trim
 try {
     $allowRules = Get-NetFirewallRule -Action Allow -Enabled True -ErrorAction Stop | Select-Object -First 250
     foreach ($rl in $allowRules) {
-        if (-not (Test-Budget $mw) -or $fwRules.Count -ge 40) { break }
+        if (-not (Test-Budget $mw)) { $netTimedOut = $true; break }
+        if ($fwRules.Count -ge 40) { break }
         $af = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rl -ErrorAction SilentlyContinue | Select-Object -First 1
         $prog = [string](Get-SafeProp $af "Program" "")
         if ($prog -match '(?i)(\\Users\\|\\Temp\\|\\AppData\\|powershell|pwsh|python)') {
@@ -2646,13 +3062,15 @@ try {
 } catch { $netErr++ }
 
 $flaggedDnsCnt = @($dnsCache | Where-Object { $_.flagged }).Count
-$netFlags = $rmmFound.Count + $wininetProxies.Count + $flaggedDnsCnt + $sshAuthKeys.Count + $(if ($rdpEnabled) { 1 } else { 0 }) + $(if ($portProxy) { 1 } else { 0 })
-$netStatus = if ($rmmFound.Count -gt 0 -or $flaggedDnsCnt -gt 0 -or $wininetProxies.Count -gt 0 -or $sshAuthKeys.Count -gt 0) { "review" } else { "clean" }
+$netFlags = $rmmFound.Count + $anydeskIncomingCnt + $wininetProxies.Count + $flaggedDnsCnt + $sshAuthKeys.Count + $(if ($rdpEnabled) { 1 } else { 0 }) + $(if ($portProxy) { 1 } else { 0 })
+$netStatus = if ($rmmFound.Count -gt 0 -or $anydeskIncomingCnt -gt 0 -or $anydeskPortable.Count -gt 0 -or $flaggedDnsCnt -gt 0 -or $wininetProxies.Count -gt 0 -or $sshAuthKeys.Count -gt 0) { "review" } else { "clean" }
 $rmmAndNetwork = [ordered]@{
-    status           = $netStatus
-    suspicious_count = $netFlags
-    rmm_tools        = @($rmmFound.ToArray())
-    anydesk_traces   = @($anydeskTraces.ToArray())
+    status                 = $netStatus
+    suspicious_count       = $netFlags
+    rmm_tools              = @($rmmFound.ToArray())
+    anydesk_incoming_count = $anydeskIncomingCnt
+    anydesk_portable       = @($anydeskPortable.ToArray())
+    anydesk_traces         = @($anydeskTraces.ToArray())
     wininet_proxies  = @($wininetProxies.ToArray())
     winhttp_proxy    = $winhttpProxy
     port_proxy       = $portProxy
@@ -2665,8 +3083,9 @@ $rmmAndNetwork = [ordered]@{
     listening_ports  = @($activeListening.ToArray())
     outbound_conns   = @($activeOutbound.ToArray())
 }
-Add-AccessAudit -Module "rmm_and_network" -Status "GRANTED" -Scope "RMM/Tunnels/Proxy/Firewall/DNS/SSH/RDP/SMB/TCP" -Reason "100% offline local configuration audit."
-Set-ModuleReceipt -ModuleId "rmm_and_network" -Status "GRANTED" -FoundCount ($netFlags + $fwRules.Count) -ErrorCount $netErr -ElapsedMs $mw.ElapsedMilliseconds
+$netRecStatus = if ($netTimedOut) { "TIMEOUT_SKIPPED" } else { "GRANTED" }
+Add-AccessAudit -Module "rmm_and_network" -Status $netRecStatus -Scope "RMM/AnyDesk Traces/Proxy/Firewall/DNS/SSH/RDP/SMB/TCP" -Reason $(if ($netTimedOut) { "Module budget reached before firewall rule scan completed." } else { "100% offline local configuration audit." })
+Set-ModuleReceipt -ModuleId "rmm_and_network" -Status $netRecStatus -FoundCount ($netFlags + $fwRules.Count) -ErrorCount $netErr -ElapsedMs $mw.ElapsedMilliseconds
 Write-Step -Idx 11 -Name "RMM, Proxy, Firewall & DNS Audit" -Status $(if ($rmmFound.Count -gt 0 -or $flaggedDnsCnt -gt 0) { "WARN" } else { "OK" }) -Note "RMM=$($rmmFound.Count), proxy=$($wininetProxies.Count), FW=$($fwRules.Count), DNS_flag=$flaggedDnsCnt"
 
 # ==============================================================================
@@ -2692,6 +3111,7 @@ if ($hijackedLinks.Count -gt 0) { Add-Risk -Factor "Browser shortcut --load-exte
 if ($highRiskExt -gt 0) { Add-Risk -Factor "High-risk browser extensions ($highRiskExt)" -Points ([math]::Min(18, $highRiskExt * 6)) -Category "browser_supply_chain" }
 if ($suspPersCount -gt 0) { Add-Risk -Factor "Suspicious/stealth persistence entries ($suspPersCount)" -Points ([math]::Min(25, $suspPersCount * 6)) -Category "stealth_persistence" }
 if ($hostsOverrides.Count -gt 0) { Add-Risk -Factor "Non-default hosts file entries ($($hostsOverrides.Count))" -Points 10 -Category "stealth_persistence" }
+if ($anydeskIncomingCnt -gt 0) { Add-Risk -Factor "AnyDesk incoming connection_trace sessions ($anydeskIncomingCnt)" -Points 12 -Category "rmm_and_network" }
 if ($rmmFound.Count -gt 0) { Add-Risk -Factor "Remote access / tunnel software detected ($($rmmFound.Count))" -Points 12 -Category "rmm_and_network" }
 if ($flaggedDnsCnt -gt 0) { Add-Risk -Factor "Flagged DNS cache domains ($flaggedDnsCnt)" -Points 8 -Category "rmm_and_network" }
 if ($wininetProxies.Count -gt 0 -or $portProxy) { Add-Risk -Factor "Configured system proxy or portproxy" -Points 8 -Category "rmm_and_network" }
@@ -2706,6 +3126,7 @@ $manifest = [ordered]@{
     total_elapsed_ms      = $script:GlobalWatch.ElapsedMilliseconds
     json_bytes            = 0
     budget_ms             = $script:GlobalBudgetMs
+    module_budget_ms      = $script:ModuleBudgetMs
     truncated             = $false
     trimmed_lists         = @()
     zero_network_verified = $true
@@ -2717,8 +3138,8 @@ $rawReport = [ordered]@{
     schema_version = "cleanroom.v3"
     generated_at   = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
     collector      = [ordered]@{
-        name                  = "CleanRoom X-Ray v3 Deep Evidence Collector"
-        version               = "3.0.0"
+        name                  = "CleanRoom X-Ray v3.2 Deep Evidence Collector"
+        version               = "3.2.0"
         offline               = $true
         read_only             = $true
         sanitized             = $true
@@ -2813,7 +3234,7 @@ $summaryPath = Join-Path $bundleDir "cleanroom_summary.txt"
 $grantedCnt = @($script:ModuleManifest.Keys | Where-Object { $script:ModuleManifest[$_].status -eq "GRANTED" }).Count
 $summaryLines = @(
     "================================================================",
-    "  CLEANROOM X-RAY v3  |  DEEP EVIDENCE SUMMARY (cleanroom.v3)",
+    "  CLEANROOM X-RAY v3.2 |  DEEP EVIDENCE SUMMARY (cleanroom.v3)",
     "================================================================",
     "Generated UTC : $($sanitizedReport.generated_at)",
     "Identity Mode : $(if ($script:MaskActive) { 'ANONYMIZED TAGS ([USER_XX_xxxx])' } else { 'UNMASKED (Local Only)' })",
@@ -2821,6 +3242,7 @@ $summaryLines = @(
     "OS            : $osCaption (Build $osBuild)",
     "Risk Score    : $score / 100  [$verdict]",
     "Modules OK    : $grantedCnt / 12  ($($sanitizedReport.collector_manifest.total_elapsed_ms) ms, $finalBytes bytes)",
+    "Timed Out     : $(@($script:ModuleManifest.Keys | Where-Object { $script:ModuleManifest[$_].status -eq 'TIMEOUT_SKIPPED' }).Count) module(s)",
     "Profiles      : $($scannedProfiles.Count) scanned / $($expectedSids.Count) expected",
     "----------------------------------------------------------------",
     "1. Defender / MBAM      : $($defThreats.Count) threats (Excl: $exclCount) | MBAM: $($mbamEntries.Count)",
@@ -2856,5 +3278,5 @@ Write-Host (Style "+============================================================
 Write-Host ""
 
 if (-not $NoPause.IsPresent -and -not $NonInteractive.IsPresent) {
-    try { Read-Host "  Press Enter to close CleanRoom X-Ray v3" | Out-Null } catch {}
+    try { Read-Host "  Press Enter to close CleanRoom X-Ray v3.2" | Out-Null } catch {}
 }

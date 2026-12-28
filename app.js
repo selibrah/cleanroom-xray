@@ -488,6 +488,27 @@
 						name: "GoLogin",
 						profile_tag: "[USER_02_c8e1]",
 						path: "C:\\Users\\[USER_02_c8e1]\\AppData\\Roaming\\GoLogin",
+						profile_count: 0,
+						binaries: [],
+						extensions: [],
+					},
+					{
+						name: "ixBrowser",
+						profile_tag: "[USER_01_a4f9]",
+						path: "C:\\Users\\[USER_01_a4f9]\\AppData\\Local\\Programs\\ixBrowser",
+						profile_count: 2,
+						binaries: [
+							{
+								name: "ixBrowser.exe",
+								sha256:
+									"0000000000000000000000000000000000000000000000000000000000000002",
+								sig_status: "Valid",
+								signer: "Demo Publisher (Synthetic)",
+								size_bytes: 1048576,
+								mtime_utc: "2026-12-20T09:10:00Z",
+							},
+						],
+						extensions: [],
 					},
 				],
 				flag_count: 1,
@@ -921,10 +942,17 @@
 				rmm_tools: [
 					{ tool: "AnyDesk", source: "installed_app", detail: "8.0.10" },
 				],
+				anydesk_incoming_count: 1,
+				anydesk_portable: [],
 				anydesk_traces: [
 					{
 						file: "connection_trace.txt",
-						line: "Incoming  2026-12-27 01:39:11  Peer=[REDACTED]  Accept",
+						profile_tag: "[USER_01_a4f9]",
+						direction: "Incoming",
+						timestamp: "2026-12-27 01:39:11",
+						remote_id: "100000001",
+						is_incoming: true,
+						line: "Incoming | 2026-12-27 01:39:11 | ID=100000001",
 					},
 				],
 				wininet_proxies: [],
@@ -1136,7 +1164,7 @@
 			heroSub:
 				"Deep evidence and cryptographic receipts. No passwords, no cookies, no uploads.",
 			step1Title: "Get the offline scanner",
-			step1Caption: "Read-only v3 package · 12 deep modules · 35 KB",
+			step1Caption: "Read-only v3.2 package · 12 deep modules · 40 KB",
 			btnDownloadZip: "Download Scanner (ZIP)",
 			step1Line1: "Unzip the folder and close AdsPower/browsers if possible.",
 			step1Line2: "Turn Wi-Fi or Airplane Mode on (disconnect internet).",
@@ -1268,7 +1296,7 @@
 			heroSub:
 				"أدلة وإيصالات تشفيرية دقيقة. بلا باسووردات، بلا كوكيز، وبلا رفع ملفات.",
 			step1Title: "تيليشارجي الفاحص أوفلاين",
-			step1Caption: "حزمة v3 للقراءة فقط · 12 وحدة · 35 KB",
+			step1Caption: "حزمة v3.2 للقراءة فقط · 12 وحدة · 40 KB",
 			btnDownloadZip: "تحميل الفاحص (ZIP)",
 			step1Line1: "فكّ الضغط وسدّ AdsPower والمتصفحات إلا قدرتي.",
 			step1Line2: "طفي Wi-Fi ولا فعّل Airplane Mode (اقطع الإنترنت).",
@@ -1663,6 +1691,8 @@
 				status: v1Net.status || "clean",
 				suspicious_count: v1Net.suspicious_count || 0,
 				rmm_tools: [],
+				anydesk_incoming_count: 0,
+				anydesk_portable: [],
 				anydesk_traces: [],
 				wininet_proxies: [],
 				firewall_rules: [],
@@ -2049,6 +2079,7 @@
 			NEEDS_ADMIN: 0,
 			FILE_LOCKED: 0,
 			SKIPPED_BY_USER: 0,
+			TIMEOUT_SKIPPED: 0,
 			MANUAL_CLOUD_REQUIRED: 0,
 			PARTIAL: 0,
 		};
@@ -2095,6 +2126,24 @@
 			pills.push(
 				'<span class="cov-pill" data-tone="warn">' +
 					esc((lang === "ar" ? "جزئي: " : "Partial: ") + counts.PARTIAL) +
+					"</span>",
+			);
+		if (counts.TIMEOUT_SKIPPED > 0)
+			pills.push(
+				'<span class="cov-pill" data-tone="alert">' +
+					esc(
+						(lang === "ar" ? "تجاوز الوقت: " : "Timeout Skipped: ") +
+							counts.TIMEOUT_SKIPPED,
+					) +
+					"</span>",
+			);
+		if (counts.SKIPPED_BY_USER > 0)
+			pills.push(
+				'<span class="cov-pill" data-tone="warn">' +
+					esc(
+						(lang === "ar" ? "تم التخطي: " : "Skipped: ") +
+							counts.SKIPPED_BY_USER,
+					) +
 					"</span>",
 			);
 		if (counts.MANUAL_CLOUD_REQUIRED > 0)
@@ -2442,9 +2491,37 @@
 						: "") +
 						peers
 							.map(function (p) {
-								return rowHtml(p.name, "review", "Installed", p.path, [
-									chip(p.profile_tag || ""),
-								]);
+								const pBins = Array.isArray(p.binaries) ? p.binaries : [];
+								const pExts = Array.isArray(p.extensions) ? p.extensions : [];
+								const hasUnsigned = pBins.some(function (b) {
+									return b.sig_status && b.sig_status !== "Valid";
+								});
+								const extraChips = [chip(p.profile_tag || "")];
+								if (p.profile_count)
+									extraChips.push(chip("Profiles: " + p.profile_count));
+								if (pBins.length) extraChips.push(chip(pBins.length + " bin"));
+								if (pExts.length) extraChips.push(chip(pExts.length + " ext"));
+								const binDetail = pBins.length
+									? " · " +
+										pBins
+											.map(function (b) {
+												return (
+													(b.name || "exe") +
+													" [" +
+													(b.sig_status || "?") +
+													"] " +
+													(b.sha256 ? String(b.sha256).slice(0, 12) : "")
+												);
+											})
+											.join(", ")
+									: "";
+								return rowHtml(
+									p.name,
+									hasUnsigned ? "alert" : "review",
+									pBins.length ? "Metadata Collected" : "Installed",
+									(p.path || "") + binDetail,
+									extraChips,
+								);
 							})
 							.join("") || emptyHtml(),
 				),
@@ -2835,18 +2912,52 @@
 			);
 		} else if (selectedCategory === "network") {
 			const n = nr.network;
+			const adTraces = n.anydesk_traces || [];
+			const adPort = n.anydesk_portable || [];
+			const adInc = Number(n.anydesk_incoming_count || 0);
 			parts.push(
 				sectionHtml(
-					"RMM & Tunnel Tools",
-					(n.rmm_tools || []).length,
+					"RMM, Tunnel Tools & AnyDesk Traces" +
+						(adInc > 0 ? " (" + adInc + " incoming)" : ""),
+					(n.rmm_tools || []).length + adTraces.length + adPort.length,
 					(n.rmm_tools || [])
 						.map(function (r) {
 							return rowHtml(r.tool, "review", r.source, r.detail, []);
 						})
 						.join("") +
-						(n.anydesk_traces || [])
+						adPort
+							.map(function (pb) {
+								const chips = [chip(pb.profile_tag || "")];
+								if (pb.sig_status) chips.push(chip(pb.sig_status));
+								if (pb.size_bytes) chips.push(chip(formatBytes(pb.size_bytes)));
+								if (pb.sha256)
+									chips.push(chip("SHA " + String(pb.sha256).slice(0, 12)));
+								return rowHtml(
+									pb.name || "AnyDesk.exe",
+									pb.sig_status === "Valid" ? "review" : "alert",
+									"Portable AnyDesk",
+									pb.path || "",
+									chips,
+								);
+							})
+							.join("") +
+						adTraces
 							.map(function (a) {
-								return rowHtml(a.file, "review", "Trace", a.line, []);
+								const dirLabel =
+									a.direction || (a.is_incoming ? "Incoming" : "Trace");
+								const tone =
+									a.is_incoming || dirLabel === "Incoming" ? "alert" : "review";
+								const metaChips = [];
+								if (a.profile_tag) metaChips.push(chip(a.profile_tag));
+								if (a.timestamp) metaChips.push(chip(a.timestamp));
+								if (a.remote_id) metaChips.push(chip("ID " + a.remote_id));
+								return rowHtml(
+									a.file || "trace",
+									tone,
+									dirLabel,
+									a.line || "",
+									metaChips,
+								);
 							})
 							.join("") || emptyHtml(),
 				),
