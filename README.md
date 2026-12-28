@@ -1,18 +1,18 @@
-# CleanRoom X-Ray v3 (`cleanroom.v3`)
+# CleanRoom X-Ray v3.4 (`cleanroom.v3`)
 
-Calm, minimalist, 100% client-side Windows DFIR Evidence & Receipts viewer paired with a 100% offline, read-only PowerShell 5.1 collector (12 deep modules synthesized from a 10-expert DFIR council).
+Calm, minimalist, 100% client-side Windows DFIR Evidence & Receipts viewer paired with a 100% offline, read-only PowerShell 5.1 collector (13 deep modules synthesized from a 10-expert DFIR council, including read-only Root-Cause & Execution Attribution).
 
 - **Live App (GitHub Pages):** https://selibrah.github.io/cleanroom-xray/
-- **Languages:** English (default) & Moroccan Darija / Arabic (`EN / AR` with RTL)
+- **Languages:** English (default), French (`FR`) & Moroccan Darija / Arabic (`AR` with RTL)
 - **Themes:** Crisp Light (default) & Slate Dark toggle
 - **Backwards Compatible:** Supports both `cleanroom.v3` and legacy `cleanroom.v1` JSON reports.
 
 ## 1-Click Workflow
 
-1. Download **`collector/CleanRoom_Scanner.zip`** (`35 KB` — contains `CleanRoom_Scanner/RUN_CLEANROOM.bat` and `CleanRoom_Scanner/CleanRoom_Collector.ps1`).
+1. Download **`collector/CleanRoom_Scanner.zip`** (`57 KB` — contains `CleanRoom_Scanner/RUN_CLEANROOM.bat` and `CleanRoom_Scanner/CleanRoom_Collector.ps1`).
 2. Unzip, turn **Wi-Fi / Airplane Mode ON**, close browsers/AdsPower if possible, then right-click `RUN_CLEANROOM.bat` → **Run as administrator**.
-3. Drop `Desktop\CleanRoom_Bundle_*\cleanroom_report.json` onto the web app (or click **Try Sample Report (v3)** to preview immediately).
-4. Review the **Access & Coverage Strip** (`X/12 Modules Complete`), the **Action Needed From You** card (local access prompts + manual cloud console checks), and click any of the **8 Evidence & Receipts** cards for the slide-over detail drawer (SHA-256, 1-click VirusTotal hash lookup without file uploads, UTC timestamps, Event IDs, and anonymized `[USER_XX_xxxx]` tags).
+3. Drop `Desktop\CleanRoom_Bundle_*\cleanroom_report.json` onto the web app (or click **Try Sample Report (v3.4)** to preview immediately).
+4. Review the **Access & Coverage Strip** (`X/13 Modules Complete`), the **Action Needed From You** card (local access prompts + manual cloud console checks), and click any of the **8 Evidence & Receipts** cards for the slide-over detail drawer (SHA-256, 1-click VirusTotal hash lookup without file uploads, UTC timestamps, Event IDs, and anonymized `[USER_XX_xxxx]` tags).
 
 ## Security Guarantees
 

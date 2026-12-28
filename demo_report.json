@@ -2,8 +2,8 @@
   "schema_version": "cleanroom.v3",
   "generated_at": "2026-12-28T11:20:00Z",
   "collector": {
-    "name": "CleanRoom X-Ray v3.2 Deep Evidence Collector",
-    "version": "3.2.0",
+    "name": "CleanRoom X-Ray v3.4 Deep Evidence Collector",
+    "version": "3.4.0",
     "offline": true,
     "read_only": true,
     "sanitized": true,
@@ -103,6 +103,12 @@
         "found_count": 4,
         "error_count": 0,
         "elapsed_ms": 780
+      },
+      "root_cause_attribution": {
+        "status": "GRANTED",
+        "found_count": 9,
+        "error_count": 0,
+        "elapsed_ms": 4820
       }
     },
     "module_budget_ms": 35000
@@ -991,6 +997,388 @@
       ],
       "anydesk_incoming_count": 1,
       "anydesk_portable": []
+    },
+    "root_cause_attribution": {
+      "schema_note": "cleanroom.v3.4 module 13 (synthetic RFC 5737 sample, read-only, retention-honest)",
+      "elapsed_ms": 4820,
+      "timed_out": false,
+      "sort_order": "newest_first",
+      "av_forensic_history": {
+        "mplog_status": "OK",
+        "malwarebytes_status": "EMPTY",
+        "verified_families": [
+          "Trojan:Win32/ExampleSample!MTB"
+        ],
+        "defender_mplog": [
+          {
+            "source": "defender_mplog",
+            "log_file": "MPLog-20261201-000000.log",
+            "timestamp_utc": "2026-11-18T14:22:10Z",
+            "family": "Trojan:Win32/ExampleSample!MTB",
+            "action": "Quarantine",
+            "path": "C:\\Users\\[USER_01_a1b2]\\Downloads\\sample_pkg\\launcher.exe",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "sha1": "",
+            "proof_type": "PRESENCE_ONLY"
+          }
+        ],
+        "defender_events": [
+          {
+            "event_id": 1116,
+            "timestamp_utc": "2026-11-18T14:22:08Z",
+            "family": "Trojan:Win32/ExampleSample!MTB",
+            "severity": "Severe",
+            "category": "Trojan",
+            "path": "file:_C:\\Users\\[USER_01_a1b2]\\Downloads\\sample_pkg\\launcher.exe",
+            "process_name": "C:\\Windows\\explorer.exe",
+            "action": "Quarantine",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "sha1": "",
+            "proof_type": "PRESENCE_ONLY"
+          }
+        ],
+        "malwarebytes": [],
+        "prior_reports": [
+          {
+            "report_file": "cleanroom_report_prev.json",
+            "report_utc": "2026-11-20T09:10:00Z",
+            "path": "C:\\Users\\[USER_01_a1b2]\\AppData\\Local\\Temp\\orphan_helper.dll",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "risk_level": "high",
+            "family": "UNATTRIBUTED_FAMILY",
+            "proof_type": "PRESENCE_ONLY"
+          }
+        ]
+      },
+      "execution_evidence": {
+        "prefetch_status": "OK",
+        "prefetch_total": 148,
+        "prefetch": [
+          {
+            "name": "INSTALLER.EXE-1A2B3C4D.pf",
+            "created_utc": "2026-11-18T14:21:03Z",
+            "last_write_utc": "2026-11-18T14:21:04Z",
+            "size_bytes": 41288,
+            "match_reason": "matched_pattern",
+            "proof_type": "EXECUTION_PROOF"
+          },
+          {
+            "name": "POWERSHELL.EXE-9F8E7D6C.pf",
+            "created_utc": "2026-11-18T14:21:11Z",
+            "last_write_utc": "2026-11-18T14:21:12Z",
+            "size_bytes": 52410,
+            "match_reason": "matched_pattern",
+            "proof_type": "EXECUTION_PROOF"
+          }
+        ],
+        "bam_status": "OK",
+        "bam_total": 62,
+        "bam_dam": [
+          {
+            "source": "BAM",
+            "profile_tag": "[USER_01_a1b2]",
+            "path": "\\Device\\HarddiskVolume3\\Users\\[USER_01_a1b2]\\Downloads\\sample_pkg\\launcher.exe",
+            "last_exec_utc": "2026-11-18T14:21:03Z",
+            "proof_type": "EXECUTION_PROOF"
+          }
+        ],
+        "amcache": {
+          "status": "LOCKED_HIVE_SKIPPED",
+          "size_bytes": 18432000,
+          "last_write_utc": "2026-12-27T08:15:00Z"
+        },
+        "shimcache": {
+          "status": "OK",
+          "size_bytes": 294912,
+          "user_paths": [
+            {
+              "path": "C:\\Users\\[USER_01_a1b2]\\Downloads\\sample_pkg\\launcher.exe",
+              "proof_type": "PRESENCE_ONLY"
+            }
+          ]
+        },
+        "security_4688": [],
+        "powershell_4104": [
+          {
+            "event_id": 4104,
+            "timestamp_utc": "2026-11-18T14:21:12Z",
+            "summary": "Sample script block containing encoded launcher flag -Enc [REDACTED]",
+            "proof_type": "EXECUTION_PROOF"
+          }
+        ],
+        "task_scheduler_events": [],
+        "mru_and_archive_traces": [
+          {
+            "profile_tag": "[USER_01_a1b2]",
+            "source": "RecentZip",
+            "value": "sample_pkg.zip",
+            "proof_type": "PRESENCE_ONLY"
+          }
+        ]
+      },
+      "download_and_archive_origin": {
+        "browser_history_status": {
+          "Chrome/Default": "OK",
+          "Edge/Default": "OK"
+        },
+        "browser_downloads": [
+          {
+            "profile_tag": "[USER_01_a1b2]",
+            "browser": "Chrome",
+            "filename": "sample_pkg.zip",
+            "url": "https://downloads.example.invalid/files/sample_pkg.zip?token=[REDACTED]",
+            "proof_type": "PRESENCE_ONLY"
+          }
+        ],
+        "zone_identifier_items": [
+          {
+            "profile_tag": "[USER_01_a1b2]",
+            "path": "C:\\Users\\[USER_01_a1b2]\\Downloads\\sample_pkg.zip",
+            "filename": "sample_pkg.zip",
+            "mtime_utc": "2026-11-18T14:20:41Z",
+            "zone_id": 3,
+            "host_url": "https://downloads.example.invalid/files/sample_pkg.zip?sig=[REDACTED]",
+            "referrer_url": "https://portal.example.invalid/",
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "proof_type": "PRESENCE_ONLY"
+          }
+        ]
+      },
+      "exfil_and_secondary_traces": {
+        "srum": {
+          "exists": true,
+          "size_bytes": 14680064,
+          "last_write_utc": "2026-12-27T11:30:00Z",
+          "status": "OK",
+          "top_apps": [
+            {
+              "app_id": "C:\\Users\\[USER_01_a1b2]\\AppData\\Local\\SampleApp\\app.exe",
+              "bytes_sent": 4823104,
+              "bytes_received": 12490220,
+              "proof_type": "PRESENCE_ONLY"
+            }
+          ]
+        },
+        "bits_client": [],
+        "firewall_log": {
+          "status": "DISABLED",
+          "size_bytes": 0,
+          "oldest_utc": "",
+          "newest_utc": ""
+        },
+        "temp_staging": [
+          {
+            "path": "C:\\Users\\[USER_01_a1b2]\\AppData\\Local\\Temp\\orphan_helper.dll",
+            "extension": ".dll",
+            "size_bytes": 184320,
+            "mtime_utc": "2026-11-18T14:21:14Z",
+            "sig_status": "",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "proof_type": "PRESENCE_ONLY"
+          }
+        ]
+      },
+      "extension_deep_audit": {
+        "total_count": 2,
+        "unpacked_count": 1,
+        "high_sink_count": 1,
+        "items": [
+          {
+            "profile_tag": "[USER_01_a1b2]",
+            "browser": "Chrome",
+            "profile": "Default",
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "Sample Unpacked Utility",
+            "version": "1.0.2",
+            "manifest_version": 3,
+            "location": 4,
+            "state": 1,
+            "state_label": "active",
+            "from_webstore": false,
+            "install_time_utc": "2026-11-19T08:05:12Z",
+            "granted_permissions": [
+              "cookies",
+              "storage"
+            ],
+            "permissions": [
+              "cookies",
+              "scripting"
+            ],
+            "host_permissions": [
+              "https://*/*"
+            ],
+            "has_content_scripts": true,
+            "has_background": true,
+            "externally_connectable": false,
+            "path": "C:\\Users\\[USER_01_a1b2]\\Desktop\\sample-unpacked-ext",
+            "source_files_scanned": 4,
+            "sensitive_sinks": [
+              "chrome.cookies",
+              "localStorage",
+              "fetch("
+            ],
+            "external_domains": [
+              "https://api.example.invalid"
+            ],
+            "capability_flag": "high_capability_sinks",
+            "proof_type": "CAPABILITY_ONLY"
+          },
+          {
+            "profile_tag": "[USER_01_a1b2]",
+            "browser": "Edge",
+            "profile": "Default",
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "Sample Removed Extension",
+            "version": "2.1.0",
+            "manifest_version": 3,
+            "location": 1,
+            "state": 0,
+            "state_label": "disabled",
+            "from_webstore": true,
+            "install_time_utc": "2026-08-10T16:40:00Z",
+            "granted_permissions": [
+              "storage"
+            ],
+            "permissions": [
+              "storage"
+            ],
+            "host_permissions": [],
+            "has_content_scripts": false,
+            "has_background": false,
+            "externally_connectable": false,
+            "path": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\2.1.0_0",
+            "source_files_scanned": 0,
+            "sensitive_sinks": [],
+            "external_domains": [],
+            "capability_flag": "standard",
+            "proof_type": "CAPABILITY_ONLY"
+          }
+        ]
+      },
+      "retention_windows": {
+        "defender_events": {
+          "source": "defender_events",
+          "status": "OK",
+          "oldest_utc": "2026-09-12T00:00:00Z",
+          "newest_utc": "2026-12-27T11:25:00Z",
+          "total_count": 42,
+          "note": "Windows Defender/Operational IDs 1116,1117,1118,1119,5007."
+        },
+        "security_4688": {
+          "source": "security_4688",
+          "status": "NOT_AUDITED",
+          "oldest_utc": "2026-12-10T04:00:00Z",
+          "newest_utc": "2026-12-27T11:29:00Z",
+          "total_count": 0,
+          "note": "Process Creation auditing (4688) not enabled on host."
+        },
+        "powershell_4104": {
+          "source": "powershell_4104",
+          "status": "OK",
+          "oldest_utc": "2026-10-01T00:00:00Z",
+          "newest_utc": "2026-12-27T11:20:00Z",
+          "total_count": 118,
+          "note": "PowerShell Script Block Logging active."
+        },
+        "prefetch": {
+          "source": "prefetch",
+          "status": "OK",
+          "oldest_utc": "2026-10-18T07:10:00Z",
+          "newest_utc": "2026-12-27T11:28:00Z",
+          "total_count": 148,
+          "note": "Windows Prefetch full observed window."
+        },
+        "bam": {
+          "source": "bam",
+          "status": "OK",
+          "oldest_utc": "2026-11-15T09:00:00Z",
+          "newest_utc": "2026-12-27T11:27:00Z",
+          "total_count": 62,
+          "note": "BAM/DAM State\\UserSettings observed window."
+        },
+        "srum": {
+          "source": "srum",
+          "status": "OK",
+          "oldest_utc": "2026-11-28T00:00:00Z",
+          "newest_utc": "2026-12-27T11:00:00Z",
+          "total_count": 1,
+          "note": "SRUDB.dat size=14680064 bytes."
+        },
+        "bits": {
+          "source": "bits",
+          "status": "EMPTY",
+          "oldest_utc": "",
+          "newest_utc": "",
+          "total_count": 0,
+          "note": "Zero events currently retained in channel."
+        },
+        "firewall": {
+          "source": "firewall",
+          "status": "DISABLED",
+          "oldest_utc": "",
+          "newest_utc": "",
+          "total_count": 0,
+          "note": "pfirewall.log not present (Windows Firewall file logging OFF)."
+        }
+      },
+      "timeline": [
+        {
+          "timestamp_utc": "2026-12-27T11:30:00Z",
+          "category": "execution_proof",
+          "source": "security_4688",
+          "proof_type": "RETENTION_GAP",
+          "confidence": "High",
+          "summary": "Retention gap on security_4688: NOT_AUDITED Process Creation auditing disabled."
+        },
+        {
+          "timestamp_utc": "2026-11-20T09:10:00Z",
+          "category": "suspicious_binary",
+          "source": "prior_report",
+          "proof_type": "PRESENCE_ONLY",
+          "confidence": "Medium",
+          "summary": "Prior report hash: Temp\\orphan_helper.dll sha256=bbbbbbbbbbbb"
+        },
+        {
+          "timestamp_utc": "2026-11-19T08:05:12Z",
+          "category": "extension_install",
+          "source": "extension_deep_audit",
+          "proof_type": "CAPABILITY_ONLY",
+          "confidence": "Medium",
+          "summary": "Extension Chrome loc=4 (active): Sample Unpacked Utility sinks=3"
+        },
+        {
+          "timestamp_utc": "2026-11-18T14:22:10Z",
+          "category": "av_detection",
+          "source": "defender_mplog",
+          "proof_type": "PRESENCE_ONLY",
+          "confidence": "High",
+          "summary": "Defender MPLog: Trojan:Win32/ExampleSample!MTB Quarantine Downloads\\sample_pkg\\launcher.exe"
+        },
+        {
+          "timestamp_utc": "2026-11-18T14:21:12Z",
+          "category": "execution_proof",
+          "source": "powershell_4104",
+          "proof_type": "EXECUTION_PROOF",
+          "confidence": "High",
+          "summary": "PowerShell 4104: Sample script block containing encoded launcher flag -Enc [REDACTED]"
+        },
+        {
+          "timestamp_utc": "2026-11-18T14:21:03Z",
+          "category": "execution_proof",
+          "source": "bam",
+          "proof_type": "EXECUTION_PROOF",
+          "confidence": "High",
+          "summary": "BAM exec: \\Device\\HarddiskVolume3\\Users\\[USER_01_a1b2]\\Downloads\\sample_pkg\\launcher.exe"
+        },
+        {
+          "timestamp_utc": "2026-11-18T14:20:41Z",
+          "category": "download_origin",
+          "source": "zone_identifier",
+          "proof_type": "PRESENCE_ONLY",
+          "confidence": "High",
+          "summary": "ZoneId=3: sample_pkg.zip from https://downloads.example.invalid"
+        }
+      ]
     }
   }
 }

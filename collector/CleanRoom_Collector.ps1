@@ -1,9 +1,9 @@
 ﻿<#
 .SYNOPSIS
-    CleanRoom X-Ray v3.2 Offline Deep Evidence Collector (cleanroom.v3)
+    CleanRoom X-Ray v3.4 Offline Deep Evidence Collector (cleanroom.v3)
     100% offline, 100% read-only Windows security metadata collector.
     ZERO network calls. ZERO credential/cookie/password access. ZERO file execution.
-    Synthesized from the 10-Expert DFIR Council architecture (12 evidence modules).
+    Synthesized from the 10-Expert DFIR Council architecture (13 evidence modules).
 #>
 
 [CmdletBinding()]
@@ -20,7 +20,7 @@ $ErrorActionPreference = "SilentlyContinue"
 # --- Runtime & Size Budgets (180s hard cap, 35s/module, <2.5 MB UTF-8 JSON) ---
 # NOTE: GlobalWatch is restarted AFTER all interactive Read-Host prompts in PreFlight.
 $script:GlobalWatch = [System.Diagnostics.Stopwatch]::StartNew()
-$script:GlobalBudgetMs = 180000
+$script:GlobalBudgetMs = 205000
 $script:ModuleBudgetMs = 35000
 $script:MaxJsonBytes = 2500000
 $script:ScanStartUtc = (Get-Date).ToUniversalTime()
@@ -201,7 +201,7 @@ function Sanitize-Value {
     )
     if ($null -eq $InputObject) { return $null }
     if ($InputObject -is [string]) {
-        $isHash = ($KeyName -in @("sha256", "file_hash", "hash", "thumbprint"))
+        $isHash = ($KeyName -in @("sha256", "sha1", "md5", "file_hash", "hash", "thumbprint"))
         return (Redact-Text -Value $InputObject -PreserveHash:$isHash)
     }
     if ($InputObject -is [bool] -or $InputObject -is [int] -or $InputObject -is [long] -or $InputObject -is [double] -or $InputObject -is [decimal]) {
@@ -539,7 +539,7 @@ function Set-ModuleReceipt {
 }
 
 # --- Console Progress Helper (Clean, Calm, ASCII) ---
-$script:TotalModules = 12
+$script:TotalModules = 13
 function Write-Step {
     param([int]$Idx, [string]$Name, [string]$Status, [string]$Note = "")
     $badge = switch ($Status) {
@@ -611,7 +611,7 @@ Test-PreFlight
 
 Write-Host ""
 Write-Host (Style "+==========================================================================+" "36;1")
-Write-Host (Style "|  CLEANROOM X-RAY v3.2 |  DEEP EVIDENCE & RECEIPTS (cleanroom.v3)         |" "36;1")
+Write-Host (Style "|  CLEANROOM X-RAY v3.4 |  DEEP EVIDENCE & RECEIPTS (cleanroom.v3)         |" "36;1")
 Write-Host (Style "|  100% OFFLINE  |  READ-ONLY  |  0 COOKIES/PASSWORDS  |  0 FILE EXEC      |" "32")
 Write-Host (Style "+==========================================================================+" "36;1")
 Write-Host ("  Admin Mode     : " + $(if ($script:IsAdmin) { Style "YES (Full Access)" "32;1" } else { Style "NO (Limited Mode)" "33;1" }))
@@ -3089,9 +3089,1433 @@ Set-ModuleReceipt -ModuleId "rmm_and_network" -Status $netRecStatus -FoundCount 
 Write-Step -Idx 11 -Name "RMM, Proxy, Firewall & DNS Audit" -Status $(if ($rmmFound.Count -gt 0 -or $flaggedDnsCnt -gt 0) { "WARN" } else { "OK" }) -Note "RMM=$($rmmFound.Count), proxy=$($wininetProxies.Count), FW=$($fwRules.Count), DNS_flag=$flaggedDnsCnt"
 
 # ==============================================================================
-# MODULE 12/12: Risk Scoring, Self-Integrity Manifest & Size-Capped Export
+# MODULE 12/13: root_cause_attribution (v3.4 Read-Only, PS 5.1 Safe, <= 25s cap)
 # ==============================================================================
-Write-Step -Idx 12 -Name "Risk Score, Manifest & Export" -Status "RUN"
+$rcWatch = [System.Diagnostics.Stopwatch]::StartNew()
+$rcBudgetMs = 25000
+Write-Step -Idx 12 -Name "Root-Cause & Execution Attribution" -Status "RUN"
+
+function Test-RcBudget {
+    if ($rcWatch.ElapsedMilliseconds -ge $rcBudgetMs) { return $false }
+    if ($script:GlobalWatch.ElapsedMilliseconds -ge ($script:GlobalBudgetMs - 5000)) { return $false }
+    return $true
+}
+
+function Redact-UrlQuerySecrets {
+    param([AllowNull()][string]$RawUrl)
+    if ([string]::IsNullOrWhiteSpace($RawUrl)) { return "" }
+    $u = [string]$RawUrl
+    $u = [regex]::Replace($u, '(?i)([?&](?:token|sig|signature|access_token|refresh_token|id_token|auth|api[_-]?key|key|secret|code|expires|x-amz-[a-z0-9-]+|awsaccesskeyid|session|sid|jwt|passwd|pwd|password)=)[^&#\s"'']*', '$1[REDACTED]')
+    $u = Redact-Text -Value $u
+    if ($u.Length -gt 260) { $u = $u.Substring(0, 260) }
+    return $u
+}
+
+function Get-DomainOnly {
+    param([AllowNull()][string]$RawUrl)
+    if ([string]::IsNullOrWhiteSpace($RawUrl)) { return "" }
+    try {
+        $uri = New-Object System.Uri($RawUrl)
+        if (-not [string]::IsNullOrWhiteSpace($uri.Host)) {
+            $scheme = $uri.Scheme.ToLowerInvariant()
+            if ($scheme -in @("http", "https", "ws", "wss")) {
+                return ($scheme + "://" + $uri.Host.ToLowerInvariant())
+            }
+        }
+    } catch {}
+    if ($RawUrl -match '(?i)^((?:https?|wss?)://[A-Za-z0-9.-]+(?::\d+)?)') {
+        return $Matches[1].ToLowerInvariant()
+    }
+    return ""
+}
+
+function Convert-WebKitMicrosToUtc {
+    param($RawVal)
+    if ($null -eq $RawVal) { return "" }
+    try {
+        $micros = [int64]0
+        if (-not [int64]::TryParse([string]$RawVal, [ref]$micros)) { return "" }
+        # Valid range ~1970-01-01 to ~2108-01-01 in WebKit microseconds since 1601-01-01
+        if ($micros -le 11644473600000000 -or $micros -ge 16000000000000000) { return "" }
+        return ([DateTime]::FromFileTimeUtc($micros * 10)).ToString("yyyy-MM-ddTHH:mm:ssZ")
+    } catch { return "" }
+}
+
+function Get-StringEntropy {
+    param([string]$Text)
+    if ([string]::IsNullOrEmpty($Text) -or $Text.Length -lt 2) { return 0.0 }
+    $freq = @{}
+    foreach ($ch in $Text.ToCharArray()) {
+        $k = [string]$ch
+        if ($freq.ContainsKey($k)) { $freq[$k] = [int]$freq[$k] + 1 } else { $freq[$k] = 1 }
+    }
+    $len = [double]$Text.Length
+    $ent = 0.0
+    foreach ($cnt in $freq.Values) {
+        $p = ([double]$cnt) / $len
+        if ($p -gt 0) { $ent -= ($p * ([Math]::Log($p) / [Math]::Log(2.0))) }
+    }
+    return [Math]::Round($ent, 2)
+}
+
+function Get-LogRetentionWindow {
+    param([string]$LogName)
+    $res = [ordered]@{ oldest_utc = ""; newest_utc = ""; status = "OK"; note = "" }
+    try {
+        $oldest = Get-WinEvent -LogName $LogName -Oldest -MaxEvents 1 -ErrorAction Stop
+        $newest = Get-WinEvent -LogName $LogName -MaxEvents 1 -ErrorAction Stop
+        if ($null -ne $oldest) { $res.oldest_utc = Get-SafeIsoUtc $oldest.TimeCreated }
+        if ($null -ne $newest) { $res.newest_utc = Get-SafeIsoUtc $newest.TimeCreated }
+        if ([string]::IsNullOrEmpty($res.oldest_utc) -and [string]::IsNullOrEmpty($res.newest_utc)) {
+            $res.status = "EMPTY"
+            $res.note = "Log channel exists but contains zero events."
+        }
+    } catch {
+        $msg = [string]$_.Exception.Message
+        if ($msg -match '(?i)(unauthorized|access is denied|privilege)') {
+            $res.status = "ACCESS_DENIED"
+            $res.note = if (-not $script:IsAdmin) { "Requires Administrator elevation." } else { "ACL denied reading event channel." }
+        } elseif ($msg -match '(?i)(no events were found)') {
+            $res.status = "EMPTY"
+            $res.note = "Zero events currently retained in channel."
+        } else {
+            $res.status = "NOT_AUDITED"
+            $res.note = "Event channel disabled, missing, or rotated."
+        }
+    }
+    return $res
+}
+
+function Update-MinMaxUtc {
+    param([ref]$MinRef, [ref]$MaxRef, [string]$CandidateUtc)
+    if ([string]::IsNullOrWhiteSpace($CandidateUtc)) { return }
+    if ([string]::IsNullOrEmpty($MinRef.Value) -or $CandidateUtc -lt $MinRef.Value) { $MinRef.Value = $CandidateUtc }
+    if ([string]::IsNullOrEmpty($MaxRef.Value) -or $CandidateUtc -gt $MaxRef.Value) { $MaxRef.Value = $CandidateUtc }
+}
+
+function Add-RcTimeline {
+    param(
+        [System.Collections.Generic.List[object]]$List,
+        [string]$TimestampUtc,
+        [string]$Category,
+        [string]$Source,
+        [string]$ProofType,
+        [string]$Confidence,
+        [string]$Summary
+    )
+    if ([string]::IsNullOrWhiteSpace($TimestampUtc)) { return }
+    if ($List.Count -ge 400) { return }
+    $sum = Redact-Text -Value (($Summary -replace '[\r\n\t]+', ' ').Trim())
+    if ($sum.Length -gt 220) { $sum = $sum.Substring(0, 220) }
+    $List.Add([ordered]@{
+        timestamp_utc = $TimestampUtc
+        category      = $Category
+        source        = $Source
+        proof_type    = $ProofType
+        confidence    = $Confidence
+        summary       = $sum
+    })
+}
+
+$rcErr = 0
+$rcTimedOut = $false
+$rcTimelineRaw = New-Object System.Collections.Generic.List[object]
+$rcRetention = [ordered]@{}
+
+# Generic Chromium browser profile layouts across all user profiles
+$rcChromiumSpecs = @(
+    @{ Browser = "Chrome";     Rel = "AppData\Local\Google\Chrome\User Data";                  Flat = $false },
+    @{ Browser = "Edge";       Rel = "AppData\Local\Microsoft\Edge\User Data";                 Flat = $false },
+    @{ Browser = "Brave";      Rel = "AppData\Local\BraveSoftware\Brave-Browser\User Data";    Flat = $false },
+    @{ Browser = "Opera";      Rel = "AppData\Roaming\Opera Software\Opera Stable";            Flat = $true  },
+    @{ Browser = "Opera GX";   Rel = "AppData\Roaming\Opera Software\Opera GX Stable";         Flat = $true  },
+    @{ Browser = "AdsPower";   Rel = "AppData\Roaming\adspower_global\cwd_global";             Flat = $false },
+    @{ Browser = "Incogniton"; Rel = "AppData\Roaming\Incogniton";                             Flat = $false },
+    @{ Browser = "ixBrowser";  Rel = "AppData\Roaming\ixBrowser-Resources";                    Flat = $false }
+)
+
+function Get-RcBrowserProfileDirs {
+    param([string]$UserRoot, $Spec)
+    $dirs = New-Object System.Collections.Generic.List[string]
+    $base = Join-Path $UserRoot $Spec.Rel
+    if (-not (Test-Path -LiteralPath $base)) { return @() }
+    if ($Spec.Flat) {
+        $dirs.Add($base)
+        return @($dirs.ToArray())
+    }
+    try {
+        $d1 = Get-ChildItem -LiteralPath $base -Directory -ErrorAction SilentlyContinue | Select-Object -First 30
+        foreach ($sub in $d1) {
+            if ($sub.Name -eq "Default" -or $sub.Name -match '^Profile \d+$') {
+                $dirs.Add($sub.FullName)
+            } elseif ($Spec.Browser -in @("AdsPower", "Incogniton", "ixBrowser")) {
+                # Bounded depth-2 probe for anti-detect browser profile containers
+                $hasProf = (Test-Path -LiteralPath (Join-Path $sub.FullName "Preferences")) -or (Test-Path -LiteralPath (Join-Path $sub.FullName "Secure Preferences")) -or (Test-Path -LiteralPath (Join-Path $sub.FullName "History"))
+                if ($hasProf) {
+                    $dirs.Add($sub.FullName)
+                } else {
+                    $d2 = Get-ChildItem -LiteralPath $sub.FullName -Directory -ErrorAction SilentlyContinue | Select-Object -First 12
+                    foreach ($sub2 in $d2) {
+                        if ($sub2.Name -eq "Default" -or $sub2.Name -match '^Profile \d+$' -or (Test-Path -LiteralPath (Join-Path $sub2.FullName "Preferences")) -or (Test-Path -LiteralPath (Join-Path $sub2.FullName "Secure Preferences"))) {
+                            $dirs.Add($sub2.FullName)
+                        }
+                        if ($dirs.Count -ge 20) { break }
+                    }
+                }
+            }
+            if ($dirs.Count -ge 20) { break }
+        }
+    } catch {}
+    return @($dirs.ToArray())
+}
+
+# ------------------------------------------------------------------------------
+# 13A. av_forensic_history (Exact recorded AV signatures & hashes ONLY)
+# ------------------------------------------------------------------------------
+$rcDefMpLog = New-Object System.Collections.Generic.List[object]
+$rcDefMpStatus = "OK"
+$rcDefEvents = New-Object System.Collections.Generic.List[object]
+$rcMbamHist = New-Object System.Collections.Generic.List[object]
+$rcMbamStatus = "NOT_INSTALLED"
+$rcPriorReports = New-Object System.Collections.Generic.List[object]
+$rcVerifiedFamilies = @{}
+$rcFamilyRx = '(?i)\b((?:TrojanSpy|TrojanDownloader|TrojanDropper|Trojan|Stealer|PWS|Spyware|Backdoor|Ransom|Worm|HackTool|VirTool|Exploit|Behavior|PUA|PUABundler|Adware|Rootkit|Dropper|Injector|CoinMiner|Riskware|PUP\.Optional)[:/][A-Za-z0-9._!/-]{2,64})'
+$rcSha256Rx = '\b([a-fA-F0-9]{64})\b'
+$rcSha1Rx = '\b([a-fA-F0-9]{40})\b'
+$rcTsRx = '\b(20\d{2}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)\b'
+$rcActionRx = '(?i)\b(Quarantine[d]?|Remove[d]?|Clean(?:ed)?|Allow(?:ed)?|Block(?:ed)?|Delete[d]?)\b'
+
+# 13A-1: Windows Defender MPLog-*.log (newest 5 files, tail-capped read)
+$mpDir = Join-Path $env:ProgramData "Microsoft\Windows Defender\Support"
+if (Test-Path -LiteralPath $mpDir) {
+    try {
+        $mpFiles = Get-ChildItem -LiteralPath $mpDir -Filter "MPLog-*.log" -File -ErrorAction Stop | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 5
+        if (@($mpFiles).Count -eq 0) { $rcDefMpStatus = "EMPTY" }
+        foreach ($mf in $mpFiles) {
+            if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+            if ($rcDefMpLog.Count -ge 40) { break }
+            $fs = $null
+            try {
+                $fs = [System.IO.File]::Open($mf.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                $maxRead = 1572864
+                if ($fs.Length -gt $maxRead) { $fs.Position = $fs.Length - $maxRead }
+                $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8, $true)
+                try {
+                    $lineIdx = 0
+                    $prevLines = New-Object System.Collections.Generic.Queue[string]
+                    while (-not $sr.EndOfStream -and $lineIdx -lt 6000) {
+                        if (($lineIdx % 250) -eq 0 -and (-not (Test-RcBudget))) { $rcTimedOut = $true; break }
+                        $ln = $sr.ReadLine()
+                        $lineIdx++
+                        if ([string]::IsNullOrWhiteSpace($ln)) { continue }
+                        if ($ln -match '(?i)(ThreatName|Detection|Quarantine|Trojan|Stealer|Spyware|Backdoor|Ransom|PUA:|HackTool:|Behavior:|VirTool:|resource\s*[:=]|sha256|sha1)') {
+                            $fam = ""
+                            if ($ln -match $rcFamilyRx) {
+                                $fam = [string]$Matches[1]
+                                $rcVerifiedFamilies[$fam] = $true
+                            } elseif ($ln -match '(?i)ThreatName\s*[:=]\s*([^\s;,]+)') {
+                                $fam = [string]$Matches[1]
+                                if ($fam -notmatch '^(0|none|unknown)$') { $rcVerifiedFamilies[$fam] = $true }
+                            }
+                            $ctx = (($prevLines.ToArray() -join " ") + " " + $ln)
+                            $s256 = ""
+                            $s1 = ""
+                            if ($ctx -match $rcSha256Rx) { $s256 = $Matches[1].ToLowerInvariant() }
+                            if ([string]::IsNullOrEmpty($s256) -and $ctx -match $rcSha1Rx) { $s1 = $Matches[1].ToLowerInvariant() }
+                            if ([string]::IsNullOrEmpty($fam) -and [string]::IsNullOrEmpty($s256) -and [string]::IsNullOrEmpty($s1)) { continue }
+                            $act = ""
+                            if ($ln -match $rcActionRx) { $act = [string]$Matches[1] }
+                            $ts = ""
+                            if ($ln -match $rcTsRx) { $ts = ([string]$Matches[1] -replace ' ', 'T'); if ($ts -notmatch 'Z$') { $ts = $ts + "Z" } }
+                            if ([string]::IsNullOrEmpty($ts)) { $ts = Get-SafeIsoUtc $mf.LastWriteTimeUtc }
+                            $pathMatch = ""
+                            if ($ln -match '(?i)([A-Za-z]:\\[^\r\n"'';,|<>]{3,160})') { $pathMatch = [string]$Matches[1] }
+                            $rcDefMpLog.Add([ordered]@{
+                                source        = "defender_mplog"
+                                log_file      = [string]$mf.Name
+                                timestamp_utc = $ts
+                                family        = if ($fam) { $fam } else { "UNATTRIBUTED_FAMILY" }
+                                action        = $act
+                                path          = $pathMatch
+                                sha256        = $s256
+                                sha1          = $s1
+                                proof_type    = "PRESENCE_ONLY"
+                            })
+                            if ($fam -or $s256) {
+                                $tlFam = if ($fam) { $fam } else { "UNATTRIBUTED_FAMILY" }
+                                Add-RcTimeline -List $rcTimelineRaw -TimestampUtc $ts -Category "av_detection" -Source "defender_mplog" -ProofType "PRESENCE_ONLY" -Confidence "High" -Summary ("Defender MPLog: " + $tlFam + " " + $act + " " + $pathMatch)
+                            }
+                            if ($rcDefMpLog.Count -ge 40) { break }
+                        }
+                        $prevLines.Enqueue($ln)
+                        if ($prevLines.Count -gt 2) { [void]$prevLines.Dequeue() }
+                    }
+                } finally { $sr.Close() }
+            } catch {
+                $rcDefMpStatus = "ACCESS_DENIED"
+                $rcErr++
+            } finally {
+                if ($null -ne $fs) { $fs.Dispose() }
+            }
+        }
+    } catch {
+        $rcDefMpStatus = if (-not $script:IsAdmin) { "ACCESS_DENIED" } else { "LOG_ROTATED_OR_EXPIRED" }
+        $rcErr++
+    }
+} else {
+    $rcDefMpStatus = "NOT_FOUND"
+}
+
+# 13A-2: Defender Operational Event Log (full retention window, IDs 1116,1117,1118,1119,5007)
+$defWin = Get-LogRetentionWindow "Microsoft-Windows-Windows Defender/Operational"
+$defEvtCount = 0
+if ((Test-RcBudget) -and $defWin.status -eq "OK") {
+    try {
+        $devs = Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-Windows Defender/Operational"; Id = 1116,1117,1118,1119,5007 } -MaxEvents 100 -ErrorAction Stop
+        foreach ($ev in $devs) {
+            if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+            $defEvtCount++
+            if ($rcDefEvents.Count -ge 40) { continue }
+            $tName = ""; $sev = ""; $cat = ""; $pVal = ""; $procVal = ""; $actVal = ""; $hVal = ""
+            try {
+                [xml]$x = $ev.ToXml()
+                foreach ($dn in @($x.Event.EventData.Data)) {
+                    $nm = [string]$dn.Name
+                    $tx = [string]$dn.'#text'
+                    switch -Regex ($nm) {
+                        '^Threat Name$'   { $tName = $tx }
+                        '^Severity Name$' { $sev = $tx }
+                        '^Category Name$' { $cat = $tx }
+                        '^Path$'          { $pVal = $tx }
+                        '^Process Name$'  { $procVal = $tx }
+                        '^Action Name$'   { $actVal = $tx }
+                        'Hash|SHA256'     { if ($tx -match '^[a-fA-F0-9]{40,64}$') { $hVal = $tx.ToLowerInvariant() } }
+                    }
+                }
+            } catch {}
+            $utc = Get-SafeIsoUtc $ev.TimeCreated
+            if ($ev.Id -eq 5007 -and [string]::IsNullOrEmpty($tName) -and $rcDefEvents.Count -ge 30) { continue }
+            if (-not [string]::IsNullOrWhiteSpace($tName)) { $rcVerifiedFamilies[$tName] = $true }
+            $rcDefEvents.Add([ordered]@{
+                event_id      = [int]$ev.Id
+                timestamp_utc = $utc
+                family        = if ($tName) { $tName } elseif ($ev.Id -eq 5007) { "CONFIG_CHANGE" } else { "UNATTRIBUTED_FAMILY" }
+                severity      = $sev
+                category      = $cat
+                path          = $pVal
+                process_name  = $procVal
+                action        = $actVal
+                sha256        = if ($hVal.Length -eq 64) { $hVal } else { "" }
+                sha1          = if ($hVal.Length -eq 40) { $hVal } else { "" }
+                proof_type    = "PRESENCE_ONLY"
+            })
+            if ($ev.Id -in @(1116,1117,1118,1119)) {
+                $tlFam = if ($tName) { $tName } else { "UNATTRIBUTED_FAMILY" }
+                Add-RcTimeline -List $rcTimelineRaw -TimestampUtc $utc -Category "av_detection" -Source "defender_evtx" -ProofType "PRESENCE_ONLY" -Confidence "High" -Summary ("Defender ID " + $ev.Id + ": " + $tlFam + " " + $actVal + " " + $pVal)
+            }
+        }
+    } catch { $rcErr++ }
+}
+$rcRetention["defender_events"] = [ordered]@{
+    source      = "defender_events"
+    status      = $defWin.status
+    oldest_utc  = $defWin.oldest_utc
+    newest_utc  = $defWin.newest_utc
+    total_count = $defEvtCount
+    note        = if ($defWin.note) { $defWin.note } else { "Windows Defender/Operational IDs 1116,1117,1118,1119,5007." }
+}
+
+# 13A-3: Malwarebytes ScanResults / DetectionResults / logs (JSON & log metadata only)
+$mbamRoot = Join-Path $env:ProgramData "Malwarebytes\MBAMService"
+if ((Test-RcBudget) -and (Test-Path -LiteralPath $mbamRoot)) {
+    $rcMbamStatus = "OK"
+    $mbDirs = @("ScanResults", "DetectionResults", "RtpDetections", "MwacDetections", "ArwDetections")
+    foreach ($sub in $mbDirs) {
+        if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+        $sd = Join-Path $mbamRoot $sub
+        if (-not (Test-Path -LiteralPath $sd)) { continue }
+        try {
+            $jfs = Get-ChildItem -LiteralPath $sd -Filter "*.json" -File -ErrorAction Stop | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 20
+            foreach ($jf in $jfs) {
+                if ($rcMbamHist.Count -ge 40) { break }
+                $mj = Read-SafeJsonFile $jf.FullName 1048576
+                if ($null -eq $mj) { continue }
+                $threatsArr = @((Get-SafeProp $mj "threats" @()) | Where-Object { $null -ne $_ })
+                if ($threatsArr.Count -gt 0) {
+                    foreach ($th in $threatsArr) {
+                        if ($rcMbamHist.Count -ge 40) { break }
+                        $fn = [string](Get-SafeProp $th "threatName" (Get-SafeProp $th "malwareName" ""))
+                        $op = [string](Get-SafeProp $th "objectPath" (Get-SafeProp $th "path" ""))
+                        $m5 = [string](Get-SafeProp $th "md5" (Get-SafeProp $th "objectMD5" ""))
+                        $s2 = [string](Get-SafeProp $th "sha256" (Get-SafeProp $th "objectSHA256" ""))
+                        $ac = [string](Get-SafeProp $th "actionTaken" (Get-SafeProp $th "cleanAction" ""))
+                        $ts = [string](Get-SafeProp $mj "scanStartTime" (Get-SafeProp $th "detectionTime" (Get-SafeIsoUtc $jf.LastWriteTimeUtc)))
+                        if ($fn) { $rcVerifiedFamilies[$fn] = $true }
+                        $rcMbamHist.Add([ordered]@{
+                            source        = "malwarebytes_$sub"
+                            timestamp_utc = $ts
+                            family        = if ($fn) { $fn } else { "UNATTRIBUTED_FAMILY" }
+                            path          = $op
+                            md5           = if ($m5 -match '^[a-fA-F0-9]{32}$') { $m5.ToLowerInvariant() } else { "" }
+                            sha256        = if ($s2 -match '^[a-fA-F0-9]{64}$') { $s2.ToLowerInvariant() } else { "" }
+                            action        = $ac
+                            proof_type    = "PRESENCE_ONLY"
+                        })
+                        if ($ts -and $fn) {
+                            Add-RcTimeline -List $rcTimelineRaw -TimestampUtc $ts -Category "av_detection" -Source "malwarebytes" -ProofType "PRESENCE_ONLY" -Confidence "High" -Summary ("Malwarebytes: " + $fn + " " + $ac + " " + $op)
+                        }
+                    }
+                } else {
+                    $fn = [string](Get-SafeProp $mj "threatName" (Get-SafeProp $mj "malwareName" ""))
+                    $op = [string](Get-SafeProp $mj "objectPath" (Get-SafeProp $mj "path" ""))
+                    $m5 = [string](Get-SafeProp $mj "md5" "")
+                    $s2 = [string](Get-SafeProp $mj "sha256" "")
+                    $ac = [string](Get-SafeProp $mj "actionTaken" (Get-SafeProp $mj "cleanResult" ""))
+                    $ts = [string](Get-SafeProp $mj "detectionTime" (Get-SafeProp $mj "timestamp" (Get-SafeIsoUtc $jf.LastWriteTimeUtc)))
+                    if ($fn -or $s2 -or $m5) {
+                        if ($fn) { $rcVerifiedFamilies[$fn] = $true }
+                        $rcMbamHist.Add([ordered]@{
+                            source        = "malwarebytes_$sub"
+                            timestamp_utc = $ts
+                            family        = if ($fn) { $fn } else { "UNATTRIBUTED_FAMILY" }
+                            path          = $op
+                            md5           = if ($m5 -match '^[a-fA-F0-9]{32}$') { $m5.ToLowerInvariant() } else { "" }
+                            sha256        = if ($s2 -match '^[a-fA-F0-9]{64}$') { $s2.ToLowerInvariant() } else { "" }
+                            action        = $ac
+                            proof_type    = "PRESENCE_ONLY"
+                        })
+                    }
+                }
+            }
+        } catch {
+            $rcMbamStatus = if (-not $script:IsAdmin) { "ACCESS_DENIED" } else { "PARTIAL" }
+            $rcErr++
+        }
+    }
+    if ($rcMbamStatus -eq "OK" -and $rcMbamHist.Count -eq 0) { $rcMbamStatus = "EMPTY" }
+}
+
+# 13A-4: Prior local CleanRoom reports (top-level Desktop/Downloads, max 3 newest)
+$priorCandidates = New-Object System.Collections.Generic.List[object]
+foreach ($rp in $readableProfiles) {
+    foreach ($fold in @("Desktop", "Downloads")) {
+        $fd = Join-Path $rp.raw_path $fold
+        if (-not (Test-Path -LiteralPath $fd)) { continue }
+        try {
+            $rfs = Get-ChildItem -LiteralPath $fd -Filter "cleanroom_report*.json" -File -ErrorAction SilentlyContinue | Select-Object -First 6
+            foreach ($rf in $rfs) { $priorCandidates.Add($rf) }
+        } catch {}
+    }
+}
+$topPrior = @($priorCandidates.ToArray() | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 3)
+foreach ($prf in $topPrior) {
+    if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+    $pj = Read-SafeJsonFile $prf.FullName 5242880
+    if ($null -eq $pj) { continue }
+    $genUtc = [string](Get-SafeProp $pj "generated_at" (Get-SafeIsoUtc $prf.LastWriteTimeUtc))
+    $pMods = Get-SafeProp $pj "modules" $null
+    if ($null -eq $pMods) { continue }
+    $binMod = Get-SafeProp $pMods "binary_static_triage" (Get-SafeProp $pMods "suspicious_drops" $null)
+    $binItems = @(Get-SafeProp $binMod "items" @())
+    foreach ($bi in $binItems) {
+        if ($rcPriorReports.Count -ge 30) { break }
+        $rLvl = [string](Get-SafeProp $bi "risk_level" (Get-SafeProp $bi "risk" ""))
+        $bSha = [string](Get-SafeProp $bi "sha256" "")
+        $bPath = [string](Get-SafeProp $bi "path" "")
+        if (($rLvl -in @("high", "medium", "P0", "suspicious")) -or ($bSha -and $bPath -match '(?i)\\(Temp|Downloads|Documents|AppData)\\')) {
+            if ($bSha -notmatch '^[a-fA-F0-9]{64}$') { $bSha = "" }
+            $rcPriorReports.Add([ordered]@{
+                report_file   = [string]$prf.Name
+                report_utc    = $genUtc
+                path          = $bPath
+                sha256        = $bSha.ToLowerInvariant()
+                risk_level    = if ($rLvl) { $rLvl } else { "unknown" }
+                family        = "UNATTRIBUTED_FAMILY"
+                proof_type    = "PRESENCE_ONLY"
+            })
+            if ($bSha -and $genUtc) {
+                Add-RcTimeline -List $rcTimelineRaw -TimestampUtc $genUtc -Category "suspicious_binary" -Source "prior_report" -ProofType "PRESENCE_ONLY" -Confidence "Medium" -Summary ("Prior report hash: " + $bPath + " sha256=" + $bSha.Substring(0, 12))
+            }
+        }
+    }
+}
+
+$rcAvHistory = [ordered]@{
+    mplog_status       = $rcDefMpStatus
+    malwarebytes_status = $rcMbamStatus
+    verified_families  = @($rcVerifiedFamilies.Keys | Sort-Object)
+    defender_mplog     = @($rcDefMpLog.ToArray())
+    defender_events    = @($rcDefEvents.ToArray())
+    malwarebytes       = @($rcMbamHist.ToArray())
+    prior_reports      = @($rcPriorReports.ToArray())
+}
+
+# ------------------------------------------------------------------------------
+# 13B. execution_evidence (Prefetch, BAM/DAM, ShimCache/Amcache, EventLogs, MRU)
+# ------------------------------------------------------------------------------
+$rcPfItems = New-Object System.Collections.Generic.List[object]
+$rcPfStatus = "OK"
+$rcPfTotal = 0; $rcPfOld = ""; $rcPfNew = ""
+$rcSuspPfRx = '(?i)^(SET|INSTALL|PATCH|CRACK|UPDATE|PYTHON|WSCRIPT|CSCRIPT|MSHTA|RUNDLL32|POWERSHELL|PWSH|CMD|CERTUTIL|CU(?:RL)|BITSADMIN|REGSVR32|MSIEXEC|WMIC|ANYDESK|TEAMVIEWER|RUSTDESK|SCREENCONNECT|SPLASHTOP|SUPREMO|ULTRAVIEWER|AEROADMIN)'
+$pfDirPath = Join-Path $script:SystemRoot "Prefetch"
+if (Test-RcBudget) {
+    try {
+        $allPf = @(Get-ChildItem -LiteralPath $pfDirPath -Filter "*.pf" -File -ErrorAction Stop)
+        $rcPfTotal = $allPf.Count
+        if ($rcPfTotal -eq 0) {
+            $rcPfStatus = "DISABLED"
+        } else {
+            foreach ($pf in $allPf) {
+                $mt = Get-SafeIsoUtc $pf.LastWriteTimeUtc
+                Update-MinMaxUtc -MinRef ([ref]$rcPfOld) -MaxRef ([ref]$rcPfNew) -CandidateUtc $mt
+            }
+            $pfSorted = @($allPf | Sort-Object LastWriteTimeUtc -Descending)
+            foreach ($pf in $pfSorted) {
+                if ($rcPfItems.Count -ge 60) { break }
+                $stem = ([string]$pf.BaseName -replace '-[A-Fa-f0-9]{8}$', '')
+                $reason = ""
+                if ($stem -match $rcSuspPfRx) {
+                    $reason = "matched_pattern"
+                } elseif ($stem.Length -le 4 -and $stem -notmatch '^(?i)(CMD|MMC|FTP|NET|ARP|WHO)$') {
+                    $reason = "short_odd_name"
+                } elseif ($stem.Length -ge 6 -and (Get-StringEntropy $stem) -ge 3.35) {
+                    $reason = "high_entropy_name"
+                }
+                if ($reason) {
+                    $mt = Get-SafeIsoUtc $pf.LastWriteTimeUtc
+                    $ct = Get-SafeIsoUtc $pf.CreationTimeUtc
+                    $rcPfItems.Add([ordered]@{
+                        name           = [string]$pf.Name
+                        created_utc    = $ct
+                        last_write_utc = $mt
+                        size_bytes     = [long]$pf.Length
+                        match_reason   = $reason
+                        proof_type     = "EXECUTION_PROOF"
+                    })
+                    if ($reason -eq "matched_pattern" -and $mt) {
+                        Add-RcTimeline -List $rcTimelineRaw -TimestampUtc $mt -Category "execution_proof" -Source "prefetch" -ProofType "EXECUTION_PROOF" -Confidence "High" -Summary ("Prefetch: " + $pf.Name + " (" + $reason + ")")
+                    }
+                }
+            }
+        }
+    } catch {
+        $rcPfStatus = "ACCESS_DENIED"
+        $rcErr++
+    }
+}
+$rcRetention["prefetch"] = [ordered]@{
+    source      = "prefetch"
+    status      = $rcPfStatus
+    oldest_utc  = $rcPfOld
+    newest_utc  = $rcPfNew
+    total_count = $rcPfTotal
+    note        = if ($rcPfStatus -eq "ACCESS_DENIED") { "Requires Administrator elevation." } elseif ($rcPfStatus -eq "DISABLED") { "No .pf files present (Prefetch disabled or cleared)." } else { "Windows Prefetch full observed window." }
+}
+
+# 13B-2: BAM & DAM full history
+$rcBamItems = New-Object System.Collections.Generic.List[object]
+$rcBamStatus = "OK"
+$rcBamOld = ""; $rcBamNew = ""; $rcBamTotal = 0
+$rcUserPathRx = '(?i)(\\Users\\|\\Temp\\|\\Downloads\\|\\Documents\\|\\AppData\\|\\ProgramData\\|anydesk|teamviewer|rustdesk|screenconnect|splashtop|python|wscript|cscript|mshta|certutil|powershell|rundll32)'
+$bamAnyOk = $false
+foreach ($svc in @("bam", "dam")) {
+    if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+    $rRoot = "HKLM:\SYSTEM\CurrentControlSet\Services\$svc\State\UserSettings"
+    if (-not (Test-Path -LiteralPath $rRoot)) { continue }
+    try {
+        $sids = @(Get-ChildItem -LiteralPath $rRoot -ErrorAction Stop)
+        $bamAnyOk = $true
+        foreach ($su in $sids) {
+            if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+            $sk = [string]$su.PSChildName
+            $uTag = if ($script:SidToTagMap.ContainsKey($sk)) { $script:SidToTagMap[$sk] } else { "[SID_" + (Get-ShortHash4 $sk) + "]" }
+            $props = Get-ItemProperty -LiteralPath $su.PSPath -ErrorAction SilentlyContinue
+            if ($null -eq $props) { continue }
+            foreach ($p in $props.PSObject.Properties) {
+                if ($p.Name -match '^PS(Path|ParentPath|ChildName|Drive|Provider)$' -or $p.Name -in @("Version", "SequenceNumber")) { continue }
+                $val = $p.Value
+                if ($val -is [byte[]] -and $val.Length -ge 8) {
+                    $ft = [System.BitConverter]::ToInt64($val, 0)
+                    if ($ft -gt 0) {
+                        try {
+                            $execUtc = ([DateTime]::FromFileTimeUtc($ft)).ToString("yyyy-MM-ddTHH:mm:ssZ")
+                            $rcBamTotal++
+                            Update-MinMaxUtc -MinRef ([ref]$rcBamOld) -MaxRef ([ref]$rcBamNew) -CandidateUtc $execUtc
+                            $bp = [string]$p.Name
+                            if ($bp -match $rcUserPathRx) {
+                                $rcBamItems.Add([ordered]@{
+                                    source        = $svc.ToUpperInvariant()
+                                    profile_tag   = $uTag
+                                    path          = $bp
+                                    last_exec_utc = $execUtc
+                                    proof_type    = "EXECUTION_PROOF"
+                                })
+                            }
+                        } catch {}
+                    }
+                }
+            }
+        }
+    } catch { $rcErr++ }
+}
+if (-not $bamAnyOk) { $rcBamStatus = if (-not $script:IsAdmin) { "ACCESS_DENIED" } else { "EMPTY" } }
+elseif ($rcBamTotal -eq 0) { $rcBamStatus = "EMPTY" }
+$rcBamSorted = @($rcBamItems.ToArray() | Sort-Object last_exec_utc -Descending | Select-Object -First 80)
+foreach ($bi in @($rcBamSorted | Select-Object -First 25)) {
+    Add-RcTimeline -List $rcTimelineRaw -TimestampUtc $bi.last_exec_utc -Category "execution_proof" -Source $bi.source.ToLowerInvariant() -ProofType "EXECUTION_PROOF" -Confidence "High" -Summary ($bi.source + " exec: " + $bi.path)
+}
+$rcRetention["bam"] = [ordered]@{
+    source      = "bam"
+    status      = $rcBamStatus
+    oldest_utc  = $rcBamOld
+    newest_utc  = $rcBamNew
+    total_count = $rcBamTotal
+    note        = if ($rcBamStatus -eq "ACCESS_DENIED") { "BAM/DAM requires Administrator elevation." } else { "BAM/DAM State\UserSettings observed window." }
+}
+
+# 13B-3: Amcache.hve metadata & AppCompatCache (ShimCache) safe in-memory UTF-16LE parse
+$amPath = Join-Path $script:SystemRoot "AppCompat\Programs\Amcache.hve"
+$amStatus = "NOT_FOUND"; $amSize = [long]0; $amMtime = ""
+if (Test-Path -LiteralPath $amPath) {
+    try {
+        $amFi = Get-Item -LiteralPath $amPath -Force -ErrorAction Stop
+        $amSize = [long]$amFi.Length
+        $amMtime = Get-SafeIsoUtc $amFi.LastWriteTimeUtc
+        $amFs = $null
+        try {
+            $amFs = [System.IO.File]::Open($amPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            $amStatus = "OK_METADATA_ONLY"
+        } catch [System.IO.IOException] {
+            $amStatus = "LOCKED_HIVE_SKIPPED"
+        } catch [System.UnauthorizedAccessException] {
+            $amStatus = "ACCESS_DENIED"
+        } finally {
+            if ($null -ne $amFs) { $amFs.Dispose() }
+        }
+    } catch {
+        $amStatus = if (-not $script:IsAdmin) { "ACCESS_DENIED" } else { "LOCKED_HIVE_SKIPPED" }
+    }
+}
+$shimStatus = "EMPTY"; $shimBytes = 0
+$shimPaths = New-Object System.Collections.Generic.List[object]
+$shimSeen = @{}
+try {
+    $acKey = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\AppCompatCache" -Name "AppCompatCache" -ErrorAction Stop
+    $acVal = $acKey.AppCompatCache
+    if ($acVal -is [byte[]] -and $acVal.Length -gt 0) {
+        $shimBytes = $acVal.Length
+        $shimStatus = "OK"
+        $acStr = [System.Text.Encoding]::Unicode.GetString($acVal)
+        $shimRx = '(?i)([A-Za-z]:\\(?:Users|Temp|ProgramData)[^\x00-\x1F"<>|*?\r\n]{4,180}\.(?:exe|dll|msi|bat|cmd|ps1|scr|js))'
+        foreach ($m in [regex]::Matches($acStr, $shimRx)) {
+            if ($shimPaths.Count -ge 60) { break }
+            $sp = [string]$m.Groups[1].Value
+            $sk = $sp.ToLowerInvariant()
+            if ($shimSeen.ContainsKey($sk)) { continue }
+            $shimSeen[$sk] = $true
+            $shimPaths.Add([ordered]@{
+                path       = $sp
+                proof_type = "PRESENCE_ONLY"
+            })
+        }
+    }
+} catch {
+    $shimStatus = if (-not $script:IsAdmin) { "ACCESS_DENIED" } else { "EMPTY" }
+}
+
+# 13B-4: Security 4688, PowerShell 4104, TaskScheduler 106/200/201 (full retention windows)
+$secWin = Get-LogRetentionWindow "Security"
+$rcSec4688 = New-Object System.Collections.Generic.List[object]
+$sec4688Count = 0
+if ((Test-RcBudget) -and $secWin.status -eq "OK") {
+    try {
+        $sevs = Get-WinEvent -FilterHashtable @{ LogName = "Security"; Id = 4688 } -MaxEvents 120 -ErrorAction Stop
+        $sec4688Count = @($sevs).Count
+        $suspProcRx = '(?i)(\\Users\\|\\Temp\\|\\Downloads\\|\\AppData\\|python|wscript|cscript|mshta|certutil|rundll32|anydesk|teamviewer|rustdesk|-e(?:nc|ncodedcommand)?\b|from[\s_]?base64|downloadstring)'
+        foreach ($ev in $sevs) {
+            if ($rcSec4688.Count -ge 40) { break }
+            $msg = ([string]$ev.Message -replace '[\r\n\t]+', ' ').Trim()
+            if ($msg -match $suspProcRx) {
+                $utc = Get-SafeIsoUtc $ev.TimeCreated
+                $msgShort = if ($msg.Length -gt 220) { $msg.Substring(0, 220) } else { $msg }
+                $rcSec4688.Add([ordered]@{
+                    event_id      = 4688
+                    timestamp_utc = $utc
+                    summary       = (Redact-Text -Value $msgShort)
+                    proof_type    = "EXECUTION_PROOF"
+                })
+                Add-RcTimeline -List $rcTimelineRaw -TimestampUtc $utc -Category "execution_proof" -Source "security_4688" -ProofType "EXECUTION_PROOF" -Confidence "High" -Summary ("Security 4688: " + $msg.Substring(0, [Math]::Min(140, $msg.Length)))
+            }
+        }
+        if ($sec4688Count -eq 0) { $secWin.status = "NOT_AUDITED"; $secWin.note = "No Security 4688 process creation events logged." }
+    } catch {
+        if ($secWin.status -eq "OK") { $secWin.status = "NOT_AUDITED"; $secWin.note = "Process Creation auditing (4688) not enabled or zero events." }
+    }
+}
+$rcRetention["security_4688"] = [ordered]@{
+    source      = "security_4688"
+    status      = $secWin.status
+    oldest_utc  = $secWin.oldest_utc
+    newest_utc  = $secWin.newest_utc
+    total_count = $sec4688Count
+    note        = $secWin.note
+}
+
+$psWin = Get-LogRetentionWindow "Microsoft-Windows-PowerShell/Operational"
+$rcPs4104 = New-Object System.Collections.Generic.List[object]
+$ps4104Count = 0
+if ((Test-RcBudget) -and $psWin.status -eq "OK") {
+    try {
+        $pevs = Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-PowerShell/Operational"; Id = 4104 } -MaxEvents 150 -ErrorAction Stop
+        $ps4104Count = @($pevs).Count
+        $psSuspRx = '(?i)(-e(?:nc|ncodedcommand)?\b|from[\s_]?base64|downloadstring|invoke-exp|\bi[e]x\b|wscript\.shell|\\Temp\\[^\s]+\.dll|telegram\.org/bot|discord\.com/api/webhooks)'
+        foreach ($ev in $pevs) {
+            if ($rcPs4104.Count -ge 40) { break }
+            $msg = ([string]$ev.Message -replace '[\r\n\t]+', ' ').Trim()
+            if ($msg -match $psSuspRx) {
+                $utc = Get-SafeIsoUtc $ev.TimeCreated
+                $rcPs4104.Add([ordered]@{
+                    event_id      = 4104
+                    timestamp_utc = $utc
+                    summary       = (Redact-Text -Value ($msg.Substring(0, [Math]::Min(220, $msg.Length))))
+                    proof_type    = "EXECUTION_PROOF"
+                })
+                Add-RcTimeline -List $rcTimelineRaw -TimestampUtc $utc -Category "execution_proof" -Source "powershell_4104" -ProofType "EXECUTION_PROOF" -Confidence "High" -Summary ("PowerShell 4104: " + $msg.Substring(0, [Math]::Min(140, $msg.Length)))
+            }
+        }
+    } catch { $rcErr++ }
+}
+$rcRetention["powershell_4104"] = [ordered]@{
+    source      = "powershell_4104"
+    status      = $psWin.status
+    oldest_utc  = $psWin.oldest_utc
+    newest_utc  = $psWin.newest_utc
+    total_count = $ps4104Count
+    note        = $psWin.note
+}
+
+$tsWin = Get-LogRetentionWindow "Microsoft-Windows-TaskScheduler/Operational"
+$rcTaskEvts = New-Object System.Collections.Generic.List[object]
+if ((Test-RcBudget) -and $tsWin.status -eq "OK") {
+    try {
+        $tevs = Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-TaskScheduler/Operational"; Id = 106,200,201 } -MaxEvents 100 -ErrorAction Stop
+        foreach ($ev in $tevs) {
+            if ($rcTaskEvts.Count -ge 40) { break }
+            $msg = ([string]$ev.Message -replace '[\r\n\t]+', ' ').Trim()
+            if ($msg -notmatch '(?i)\\Microsoft\\Windows\\') {
+                $rcTaskEvts.Add([ordered]@{
+                    event_id      = [int]$ev.Id
+                    timestamp_utc = Get-SafeIsoUtc $ev.TimeCreated
+                    summary       = (Redact-Text -Value ($msg.Substring(0, [Math]::Min(220, $msg.Length))))
+                    proof_type    = "EXECUTION_PROOF"
+                })
+            }
+        }
+    } catch { $rcErr++ }
+}
+
+# 13B-5: RunMRU, RecentDocs (.zip/.rar/.7z), WinRAR/7-Zip MRU, MUICache
+$rcMru = New-Object System.Collections.Generic.List[object]
+$rcHives = @("Registry::HKEY_CURRENT_USER")
+foreach ($sid in @($mountedHkuSids.Keys)) { $rcHives += "Registry::HKEY_USERS\$sid" }
+foreach ($hv in $rcHives) {
+    if ($rcMru.Count -ge 40 -or (-not (Test-RcBudget))) { break }
+    $uTag = if ($hv -eq "Registry::HKEY_CURRENT_USER") { $script:DisplayUser } else {
+        $s = ($hv -split '\\')[-1]
+        if ($script:SidToTagMap.ContainsKey($s)) { $script:SidToTagMap[$s] } else { "[SID_" + (Get-ShortHash4 $s) + "]" }
+    }
+    $mruSpecs = @(
+        @{ Kind = "RunMRU";       Path = "$hv\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU"; Bin = $false },
+        @{ Kind = "RecentZip";    Path = "$hv\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs\.zip"; Bin = $true },
+        @{ Kind = "RecentRar";    Path = "$hv\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs\.rar"; Bin = $true },
+        @{ Kind = "Recent7z";     Path = "$hv\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs\.7z"; Bin = $true },
+        @{ Kind = "WinRAR";       Path = "$hv\Software\WinRAR\ArcHistory"; Bin = $false },
+        @{ Kind = "7ZipFM";       Path = "$hv\Software\7-Zip\FM"; Bin = $false }
+    )
+    foreach ($ms in $mruSpecs) {
+        if ($rcMru.Count -ge 40) { break }
+        if (-not (Test-Path -LiteralPath $ms.Path)) { continue }
+        $props = Get-ItemProperty -LiteralPath $ms.Path -ErrorAction SilentlyContinue
+        if ($null -eq $props) { continue }
+        foreach ($p in $props.PSObject.Properties) {
+            if ($rcMru.Count -ge 40) { break }
+            if ($p.Name -match '^PS(Path|ParentPath|ChildName|Drive|Provider)$' -or $p.Name -eq "MRUList" -or $p.Name -eq "MRUListEx") { continue }
+            if ($ms.Kind -eq "7ZipFM" -and $p.Name -ne "FolderHistory") { continue }
+            $valText = ""
+            if ($ms.Bin -and $p.Value -is [byte[]]) {
+                $dec = [System.Text.Encoding]::Unicode.GetString($p.Value)
+                $valText = (($dec -split "`0")[0]).Trim()
+            } elseif ($p.Value -is [byte[]]) {
+                continue
+            } else {
+                $valText = ([string]$p.Value -replace '\\1$', '').Trim()
+            }
+            if ([string]::IsNullOrWhiteSpace($valText)) { continue }
+            $rcMru.Add([ordered]@{
+                profile_tag = $uTag
+                source      = $ms.Kind
+                value       = (Redact-Text -Value $valText)
+                proof_type  = "PRESENCE_ONLY"
+            })
+        }
+    }
+    $muiPath = "$hv\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache"
+    if ($rcMru.Count -lt 40 -and (Test-Path -LiteralPath $muiPath)) {
+        $mp = Get-ItemProperty -LiteralPath $muiPath -ErrorAction SilentlyContinue
+        if ($null -ne $mp) {
+            foreach ($p in $mp.PSObject.Properties) {
+                if ($rcMru.Count -ge 40) { break }
+                if ($p.Name -match '^PS(Path|ParentPath|ChildName|Drive|Provider)$') { continue }
+                if ($p.Name -match '(?i)(\\Users\\|\\Temp\\|\\Downloads\\|\\Documents\\|\\AppData\\)') {
+                    $rcMru.Add([ordered]@{
+                        profile_tag = $uTag
+                        source      = "MUICache"
+                        value       = (Redact-Text -Value ([string]$p.Name))
+                        proof_type  = "PRESENCE_ONLY"
+                    })
+                }
+            }
+        }
+    }
+}
+
+$rcExecution = [ordered]@{
+    prefetch_status        = $rcPfStatus
+    prefetch_total         = $rcPfTotal
+    prefetch               = @($rcPfItems.ToArray())
+    bam_status             = $rcBamStatus
+    bam_total              = $rcBamTotal
+    bam_dam                = $rcBamSorted
+    amcache                = [ordered]@{ status = $amStatus; size_bytes = $amSize; last_write_utc = $amMtime }
+    shimcache              = [ordered]@{ status = $shimStatus; size_bytes = $shimBytes; user_paths = @($shimPaths.ToArray()) }
+    security_4688          = @($rcSec4688.ToArray())
+    powershell_4104        = @($rcPs4104.ToArray())
+    task_scheduler_events  = @($rcTaskEvts.ToArray())
+    mru_and_archive_traces = @($rcMru.ToArray())
+}
+
+# ------------------------------------------------------------------------------
+# 13C. download_and_archive_origin (Pure PS 5.1 History copy + Zone.Identifier)
+# Privacy note: Extracts ONLY https?:// URLs adjacent to archive/executable
+# filenames, with query secrets redacted. Never reads titles/cookies/passwords.
+# Temp copy is unconditionally deleted in finally {}.
+# ------------------------------------------------------------------------------
+$rcDownloads = New-Object System.Collections.Generic.List[object]
+$rcDlSeen = @{}
+$rcBrowserHistStatus = [ordered]@{}
+$rcZoneItems = New-Object System.Collections.Generic.List[object]
+$rcZoneSeen = @{}
+$rcDlExtRx = '(?i)\.(?:zip|rar|7z|exe|msi|iso|lnk|scr|js|ps1|bat|cmd)(?:$|[?#/\s"''<>\\\x00])'
+$rcDlUrlRx = 'https?://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::\d+)?(?:/[^\s"''<>\\\x00-\x1F]{0,220})?'
+$rcLatin1 = [System.Text.Encoding]::GetEncoding(28591)
+
+foreach ($rp in $readableProfiles) {
+    if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+    foreach ($spec in $rcChromiumSpecs) {
+        if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+        $pDirs = Get-RcBrowserProfileDirs -UserRoot $rp.raw_path -Spec $spec
+        foreach ($pDir in $pDirs) {
+            if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+            if ($rcDownloads.Count -ge 60) { break }
+            $hPath = Join-Path $pDir "History"
+            $bKey = "$($spec.Browser)/$([System.IO.Path]::GetFileName($pDir))"
+            if (-not (Test-Path -LiteralPath $hPath)) { continue }
+            $tmpHist = ""
+            $srcFs = $null
+            $dstFs = $null
+            try {
+                $hFi = Get-Item -LiteralPath $hPath -Force -ErrorAction Stop
+                $copyMax = 41943040
+                if ($hFi.Length -eq 0) { $rcBrowserHistStatus[$bKey] = "EMPTY"; continue }
+                $tmpHist = [System.IO.Path]::GetTempFileName()
+                $srcFs = [System.IO.File]::Open($hPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                $dstFs = [System.IO.File]::Open($tmpHist, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+                $buf = New-Object byte[] 65536
+                $copied = [long]0
+                while ($copied -lt $copyMax -and $copied -lt $hFi.Length) {
+                    $n = $srcFs.Read($buf, 0, [int][Math]::Min($buf.Length, ($copyMax - $copied)))
+                    if ($n -le 0) { break }
+                    $dstFs.Write($buf, 0, $n)
+                    $copied += $n
+                }
+                $dstFs.Close(); $dstFs = $null
+                $srcFs.Close(); $srcFs = $null
+                $rcBrowserHistStatus[$bKey] = "OK"
+
+                # Chunked Latin-1 binary scan (zero sqlite3.exe needed)
+                $scanFs = [System.IO.File]::Open($tmpHist, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+                try {
+                    $chunkSz = 2097152
+                    $sBuf = New-Object byte[] $chunkSz
+                    $tailOverlap = ""
+                    while ($rcDownloads.Count -lt 60 -and (Test-RcBudget)) {
+                        $rn = $scanFs.Read($sBuf, 0, $chunkSz)
+                        if ($rn -le 0) { break }
+                        $chunkTxt = $tailOverlap + $rcLatin1.GetString($sBuf, 0, $rn)
+                        foreach ($um in [regex]::Matches($chunkTxt, $rcDlUrlRx)) {
+                            if ($rcDownloads.Count -ge 60) { break }
+                            $rawU = [string]$um.Value
+                            $idxStart = [Math]::Max(0, $um.Index - 260)
+                            $idxEnd = [Math]::Min($chunkTxt.Length, $um.Index + $um.Length + 260)
+                            $window = $chunkTxt.Substring($idxStart, $idxEnd - $idxStart)
+                            if ($rawU -match $rcDlExtRx -or $window -match $rcDlExtRx) {
+                                $cleanU = Redact-UrlQuerySecrets -RawUrl $rawU
+                                $fName = ""
+                                if ($cleanU -match '/([^/?#]+\.(?:zip|rar|7z|exe|msi|iso|lnk|scr|js|ps1|bat|cmd))(?:[?#]|$)') {
+                                    $fName = [string]$Matches[1]
+                                } elseif ($window -match '([A-Za-z0-9_.() -]{2,80}\.(?:zip|rar|7z|exe|msi|iso|lnk|scr|js|ps1|bat|cmd))') {
+                                    $fName = ([string]$Matches[1]).Trim()
+                                }
+                                if ([string]::IsNullOrEmpty($fName)) { continue }
+                                # Skip obvious static web assets (.js from CDN unless matched in archive path)
+                                if ($fName -match '(?i)\.js$' -and $rawU -match '(?i)/(?:assets|static|js|chunks|dist|cdn|npm|bundles)/') { continue }
+                                $dk = "$cleanU|$fName".ToLowerInvariant()
+                                if ($rcDlSeen.ContainsKey($dk)) { continue }
+                                $rcDlSeen[$dk] = $true
+                                $rcDownloads.Add([ordered]@{
+                                    profile_tag = $rp.tag
+                                    browser     = $spec.Browser
+                                    filename    = $fName
+                                    url         = $cleanU
+                                    proof_type  = "PRESENCE_ONLY"
+                                })
+                            }
+                        }
+                        if ($chunkTxt.Length -gt 600) { $tailOverlap = $chunkTxt.Substring($chunkTxt.Length - 600) } else { $tailOverlap = $chunkTxt }
+                    }
+                } finally { $scanFs.Close() }
+            } catch [System.IO.IOException] {
+                $rcBrowserHistStatus[$bKey] = "LOCKED_HIVE_SKIPPED"
+            } catch [System.UnauthorizedAccessException] {
+                $rcBrowserHistStatus[$bKey] = "ACCESS_DENIED"
+            } catch {
+                $rcBrowserHistStatus[$bKey] = "ERROR"
+                $rcErr++
+            } finally {
+                if ($null -ne $dstFs) { try { $dstFs.Dispose() } catch {} }
+                if ($null -ne $srcFs) { try { $srcFs.Dispose() } catch {} }
+                if ($tmpHist -and (Test-Path -LiteralPath $tmpHist)) { try { Remove-Item -LiteralPath $tmpHist -Force -ErrorAction SilentlyContinue } catch {} }
+            }
+        }
+    }
+
+    # Surviving archives/executables Zone.Identifier ADS (Downloads/Documents/Desktop, max depth 2)
+    $rcZoneExts = @(".zip", ".rar", ".7z", ".exe", ".msi", ".iso", ".lnk", ".scr", ".js", ".ps1", ".bat", ".cmd")
+    foreach ($fold in @("Downloads", "Documents", "Desktop")) {
+        if (-not (Test-RcBudget) -or $rcZoneItems.Count -ge 60) { break }
+        $fRoot = Join-Path $rp.raw_path $fold
+        if (-not (Test-Path -LiteralPath $fRoot)) { continue }
+        try {
+            $lvl0 = @(Get-ChildItem -LiteralPath $fRoot -Force -ErrorAction SilentlyContinue | Select-Object -First 80)
+            $candFiles = New-Object System.Collections.Generic.List[object]
+            foreach ($it in $lvl0) {
+                if (-not $it.PSIsContainer) {
+                    $candFiles.Add($it)
+                } elseif ($candFiles.Count -lt 150) {
+                    $lvl1 = @(Get-ChildItem -LiteralPath $it.FullName -File -Force -ErrorAction SilentlyContinue | Select-Object -First 25)
+                    foreach ($f1 in $lvl1) { $candFiles.Add($f1); if ($candFiles.Count -ge 150) { break } }
+                }
+            }
+            foreach ($cf in $candFiles) {
+                if ($rcZoneItems.Count -ge 60) { break }
+                if ($rcZoneExts -notcontains $cf.Extension.ToLowerInvariant()) { continue }
+                $zk = $cf.FullName.ToLowerInvariant()
+                if ($rcZoneSeen.ContainsKey($zk)) { continue }
+                $rcZoneSeen[$zk] = $true
+                $zi = Get-FileZoneIdentifier -FilePath $cf.FullName
+                if ($zi.zone_id -ge 0 -or $zi.host_url -or $zi.referrer_url) {
+                    $mt = Get-SafeIsoUtc $cf.LastWriteTimeUtc
+                    $hUrl = Redact-UrlQuerySecrets -RawUrl $zi.host_url
+                    $rUrl = Redact-UrlQuerySecrets -RawUrl $zi.referrer_url
+                    $sha = if ($zi.zone_id -ge 3) { Get-SafeFileSha256 -FilePath $cf.FullName -MaxReadBytes 15728640 } else { "" }
+                    $rcZoneItems.Add([ordered]@{
+                        profile_tag  = $rp.tag
+                        path         = [string]$cf.FullName
+                        filename     = [string]$cf.Name
+                        mtime_utc    = $mt
+                        zone_id      = $zi.zone_id
+                        host_url     = $hUrl
+                        referrer_url = $rUrl
+                        sha256       = $sha
+                        proof_type   = "PRESENCE_ONLY"
+                    })
+                    if ($zi.zone_id -ge 3 -and $mt) {
+                        Add-RcTimeline -List $rcTimelineRaw -TimestampUtc $mt -Category "download_origin" -Source "zone_identifier" -ProofType "PRESENCE_ONLY" -Confidence "High" -Summary ("ZoneId=" + $zi.zone_id + ": " + $cf.Name + " from " + (Get-DomainOnly $hUrl))
+                    }
+                }
+            }
+        } catch {}
+    }
+}
+
+$rcDownloadOrigin = [ordered]@{
+    browser_history_status = $rcBrowserHistStatus
+    browser_downloads      = @($rcDownloads.ToArray())
+    zone_identifier_items  = @($rcZoneItems.ToArray())
+}
+
+# ------------------------------------------------------------------------------
+# 13D. exfil_and_secondary_traces (SRUM, BITS, Firewall log, Temp staging)
+# ------------------------------------------------------------------------------
+$srumPath = Join-Path $script:SystemRoot "System32\sru\SRUDB.dat"
+$srumExists = Test-Path -LiteralPath $srumPath
+$srumSize = [long]0; $srumMtime = ""; $srumStatus = "NOT_FOUND"; $srumOld = ""; $srumNew = ""
+$srumApps = New-Object System.Collections.Generic.List[object]
+if ($srumExists) {
+    try {
+        $sFi = Get-Item -LiteralPath $srumPath -Force -ErrorAction Stop
+        $srumSize = [long]$sFi.Length
+        $srumMtime = Get-SafeIsoUtc $sFi.LastWriteTimeUtc
+    } catch {}
+    if (-not $script:IsAdmin) {
+        $srumStatus = "NON_ADMIN"
+    } elseif (-not (Test-RcBudget)) {
+        $srumStatus = "SRUMUTIL_TIMEOUT"
+    } else {
+        $powercfg = Join-Path $script:SystemRoot "System32\powercfg.exe"
+        if (-not (Test-Path -LiteralPath $powercfg)) {
+            $srumStatus = "SRUMUTIL_UNAVAILABLE"
+        } else {
+            $tmpCsv = Join-Path ([System.IO.Path]::GetTempPath()) ("cleanroom_srum_" + [guid]::NewGuid().ToString("N") + ".csv")
+            $proc = $null
+            try {
+                $psi = New-Object System.Diagnostics.ProcessStartInfo
+                $psi.FileName = $powercfg
+                $psi.Arguments = "/srumutil /output `"$tmpCsv`" /csv"
+                $psi.UseShellExecute = $false
+                $psi.CreateNoWindow = $true
+                $psi.RedirectStandardOutput = $true
+                $psi.RedirectStandardError = $true
+                $proc = [System.Diagnostics.Process]::Start($psi)
+                $waitMs = [int][Math]::Min(8000, [Math]::Max(1000, ($rcBudgetMs - $rcWatch.ElapsedMilliseconds)))
+                $exited = $proc.WaitForExit($waitMs)
+                if (-not $exited) {
+                    try { $proc.Kill() } catch {}
+                    $srumStatus = "SRUMUTIL_TIMEOUT"
+                } elseif ((Test-Path -LiteralPath $tmpCsv) -and ((Get-Item -LiteralPath $tmpCsv -ErrorAction SilentlyContinue).Length -gt 0)) {
+                    $csvRows = Import-Csv -LiteralPath $tmpCsv -ErrorAction Stop
+                    $agg = @{}
+                    foreach ($row in @($csvRows)) {
+                        $tsRaw = [string](Get-SafeProp $row "TimeStamp" (Get-SafeProp $row "Timestamp" ""))
+                        if ($tsRaw) {
+                            $tsIso = Get-SafeIsoUtc $tsRaw
+                            if ($tsIso) { Update-MinMaxUtc -MinRef ([ref]$srumOld) -MaxRef ([ref]$srumNew) -CandidateUtc $tsIso }
+                        }
+                        $appId = [string](Get-SafeProp $row "AppId" (Get-SafeProp $row "Application" ""))
+                        if ([string]::IsNullOrWhiteSpace($appId)) { continue }
+                        if ($appId -notmatch $rcUserPathRx) { continue }
+                        $sent = [double]0; $recv = [double]0
+                        $sentRaw = Get-SafeProp $row "BytesSent" (Get-SafeProp $row "TotalBytesSent" 0)
+                        $recvRaw = Get-SafeProp $row "BytesRecvd" (Get-SafeProp $row "BytesReceived" 0)
+                        [void][double]::TryParse([string]$sentRaw, [ref]$sent)
+                        [void][double]::TryParse([string]$recvRaw, [ref]$recv)
+                        if ($sent -le 0 -and $recv -le 0) { continue }
+                        $ak = $appId.ToLowerInvariant()
+                        if (-not $agg.ContainsKey($ak)) {
+                            $agg[$ak] = [ordered]@{ app_id = (Redact-Text -Value $appId); bytes_sent = [double]0; bytes_received = [double]0 }
+                        }
+                        $agg[$ak].bytes_sent += $sent
+                        $agg[$ak].bytes_received += $recv
+                    }
+                    foreach ($v in @($agg.Values | Sort-Object { $_.bytes_sent } -Descending | Select-Object -First 25)) {
+                        $srumApps.Add([ordered]@{
+                            app_id         = $v.app_id
+                            bytes_sent     = [long][Math]::Round($v.bytes_sent)
+                            bytes_received = [long][Math]::Round($v.bytes_received)
+                            proof_type     = "PRESENCE_ONLY"
+                        })
+                    }
+                    $srumStatus = if ($srumOld -or $srumApps.Count -gt 0) { "OK" } else { "EMPTY" }
+                } else {
+                    $srumStatus = "SRUMUTIL_UNAVAILABLE"
+                }
+            } catch {
+                $srumStatus = "SRUMUTIL_UNAVAILABLE"
+                $rcErr++
+            } finally {
+                if ($null -ne $proc) { try { $proc.Dispose() } catch {} }
+                if ($tmpCsv -and (Test-Path -LiteralPath $tmpCsv)) { try { Remove-Item -LiteralPath $tmpCsv -Force -ErrorAction SilentlyContinue } catch {} }
+            }
+        }
+    }
+}
+$rcRetention["srum"] = [ordered]@{
+    source      = "srum"
+    status      = $srumStatus
+    oldest_utc  = $srumOld
+    newest_utc  = $srumNew
+    total_count = $srumApps.Count
+    note        = if ($srumStatus -eq "NON_ADMIN") { "SRUM export via powercfg /srumutil requires Administrator." } elseif ($srumStatus -eq "SRUMUTIL_TIMEOUT") { "powercfg /srumutil exceeded 8s cap and was terminated cleanly." } else { "SRUDB.dat size=" + $srumSize + " bytes." }
+}
+
+# BITS Client Operational (IDs 3, 4, 59, 60)
+$bitsWin = Get-LogRetentionWindow "Microsoft-Windows-Bits-Client/Operational"
+$rcBits = New-Object System.Collections.Generic.List[object]
+$bitsCnt = 0
+if ((Test-RcBudget) -and $bitsWin.status -eq "OK") {
+    try {
+        $bevs = Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-Bits-Client/Operational"; Id = 3,4,59,60 } -MaxEvents 60 -ErrorAction Stop
+        $bitsCnt = @($bevs).Count
+        foreach ($ev in $bevs) {
+            if ($rcBits.Count -ge 25) { break }
+            $msg = ([string]$ev.Message -replace '[\r\n\t]+', ' ').Trim()
+            $utc = Get-SafeIsoUtc $ev.TimeCreated
+            $rcBits.Add([ordered]@{
+                event_id      = [int]$ev.Id
+                timestamp_utc = $utc
+                summary       = (Redact-UrlQuerySecrets -RawUrl ($msg.Substring(0, [Math]::Min(220, $msg.Length))))
+                proof_type    = "PRESENCE_ONLY"
+            })
+            if ($ev.Id -in @(59, 60) -and $utc) {
+                Add-RcTimeline -List $rcTimelineRaw -TimestampUtc $utc -Category "exfil_trace" -Source "bits_client" -ProofType "PRESENCE_ONLY" -Confidence "Low" -Summary ("BITS ID " + $ev.Id + ": " + $msg.Substring(0, [Math]::Min(120, $msg.Length)))
+            }
+        }
+    } catch { $rcErr++ }
+}
+$rcRetention["bits"] = [ordered]@{
+    source      = "bits"
+    status      = $bitsWin.status
+    oldest_utc  = $bitsWin.oldest_utc
+    newest_utc  = $bitsWin.newest_utc
+    total_count = $bitsCnt
+    note        = $bitsWin.note
+}
+
+# Windows Firewall pfirewall.log
+$fwLogPath = Join-Path $script:SystemRoot "System32\LogFiles\Firewall\pfirewall.log"
+$fwStatus = "DISABLED"; $fwSize = [long]0; $fwOld = ""; $fwNew = ""
+if (Test-Path -LiteralPath $fwLogPath) {
+    $fwFs = $null
+    try {
+        $fwFi = Get-Item -LiteralPath $fwLogPath -Force -ErrorAction Stop
+        $fwSize = [long]$fwFi.Length
+        if ($fwSize -eq 0) {
+            $fwStatus = "EMPTY"
+        } else {
+            $fwFs = [System.IO.File]::Open($fwLogPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            $headB = New-Object byte[] ([int][Math]::Min(4096, $fwSize))
+            $hn = $fwFs.Read($headB, 0, $headB.Length)
+            $headT = [System.Text.Encoding]::UTF8.GetString($headB, 0, $hn)
+            foreach ($ln in ($headT -split "`n")) {
+                if ($ln -match '^(20\d{2}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})') { $fwOld = ($Matches[1] -replace '\s+', 'T') + "Z"; break }
+            }
+            if ($fwSize -gt 4096) {
+                $fwFs.Position = $fwSize - 4096
+                $tailB = New-Object byte[] 4096
+                $tn = $fwFs.Read($tailB, 0, 4096)
+                $tailT = [System.Text.Encoding]::UTF8.GetString($tailB, 0, $tn)
+                foreach ($ln in ($tailT -split "`n")) {
+                    if ($ln -match '^(20\d{2}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})') { $fwNew = ($Matches[1] -replace '\s+', 'T') + "Z" }
+                }
+            } else { $fwNew = $fwOld }
+            $fwStatus = if ($fwOld -or $fwNew) { "ENABLED" } else { "EMPTY" }
+        }
+    } catch {
+        $fwStatus = "ACCESS_DENIED"
+    } finally {
+        if ($null -ne $fwFs) { $fwFs.Dispose() }
+    }
+}
+$rcRetention["firewall"] = [ordered]@{
+    source      = "firewall"
+    status      = $fwStatus
+    oldest_utc  = $fwOld
+    newest_utc  = $fwNew
+    total_count = if ($fwStatus -eq "ENABLED") { 1 } else { 0 }
+    note        = if ($fwStatus -eq "DISABLED") { "pfirewall.log not present (Windows Firewall file logging OFF)." } else { "pfirewall.log size=" + $fwSize + " bytes." }
+}
+
+# Temp staging archives/orphan DLLs/unsigned EXEs across profiles
+$rcTempStaging = New-Object System.Collections.Generic.List[object]
+$rcTempSeen = @{}
+$tempDirs = New-Object System.Collections.Generic.List[string]
+if ($env:TEMP -and (Test-Path -LiteralPath $env:TEMP)) { $tempDirs.Add($env:TEMP) }
+foreach ($rp in $readableProfiles) {
+    $ut = Join-Path $rp.raw_path "AppData\Local\Temp"
+    if (Test-Path -LiteralPath $ut) { $tempDirs.Add($ut) }
+}
+foreach ($td in $tempDirs) {
+    if (-not (Test-RcBudget) -or $rcTempStaging.Count -ge 40) { break }
+    try {
+        $items = @(Get-ChildItem -LiteralPath $td -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^(?i)\.(zip|7z|rar|dll|exe)$' } | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 40)
+        foreach ($ti in $items) {
+            if ($rcTempStaging.Count -ge 40 -or (-not (Test-RcBudget))) { break }
+            if (Test-IsDeniedPrivacyPath $ti.FullName) { continue }
+            $tk = $ti.FullName.ToLowerInvariant()
+            if ($rcTempSeen.ContainsKey($tk)) { continue }
+            $rcTempSeen[$tk] = $true
+            $extL = $ti.Extension.ToLowerInvariant()
+            $sigSt = ""
+            if ($extL -eq ".exe") {
+                try {
+                    $sig = Get-AuthenticodeSignature -LiteralPath $ti.FullName -ErrorAction Stop
+                    $sigSt = [string]$sig.Status
+                    if ($sigSt -eq "Valid") { continue } # Only capture unsigned/invalid EXEs
+                } catch { $sigSt = "Unknown" }
+            }
+            $sha = Get-SafeFileSha256 -FilePath $ti.FullName -MaxReadBytes 15728640
+            $mt = Get-SafeIsoUtc $ti.LastWriteTimeUtc
+            $rcTempStaging.Add([ordered]@{
+                path       = [string]$ti.FullName
+                extension  = $extL
+                size_bytes = [long]$ti.Length
+                mtime_utc  = $mt
+                sig_status = $sigSt
+                sha256     = $sha
+                proof_type = "PRESENCE_ONLY"
+            })
+        }
+    } catch {}
+}
+
+$rcExfil = [ordered]@{
+    srum = [ordered]@{
+        exists         = $srumExists
+        size_bytes     = $srumSize
+        last_write_utc = $srumMtime
+        status         = $srumStatus
+        top_apps       = @($srumApps.ToArray())
+    }
+    bits_client  = @($rcBits.ToArray())
+    firewall_log = [ordered]@{ status = $fwStatus; size_bytes = $fwSize; oldest_utc = $fwOld; newest_utc = $fwNew }
+    temp_staging = @($rcTempStaging.ToArray())
+}
+
+# ------------------------------------------------------------------------------
+# 13E. extension_deep_audit (Active + Disabled/Removed + Static JS/HTML sinks)
+# ------------------------------------------------------------------------------
+$rcExtAudit = New-Object System.Collections.Generic.List[object]
+$rcExtSeen = @{}
+$rcSinkDefs = @(
+    @{ Name = "chrome.cookies";       Rx = 'chrome\.cookies' },
+    @{ Name = "document.cookie";      Rx = 'document\.cookie' },
+    @{ Name = "localStorage";         Rx = '\blocalStorage\b' },
+    @{ Name = "sessionStorage";       Rx = '\bsessionStorage\b' },
+    @{ Name = "chrome.webRequest";    Rx = 'chrome\.webRequest' },
+    @{ Name = "chrome.scripting";     Rx = 'chrome\.scripting' },
+    @{ Name = "fetch(";               Rx = '\bfetch\s*\(' },
+    @{ Name = "XMLHttpRequest";       Rx = '\bXMLHttpRequest\b' },
+    @{ Name = "WebSocket";            Rx = '\bWebSocket\b' },
+    @{ Name = "navigator.sendBeacon"; Rx = 'navigator\.sendBeacon' },
+    @{ Name = "eval(";                Rx = '\beval\s*\(' },
+    @{ Name = "new Function";         Rx = '\bnew\s+Function\b' },
+    @{ Name = "atob(";                Rx = '\batob\s*\(' }
+)
+$rcExtUrlRx = '(?i)(?:https?|wss?)://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::\d+)?'
+
+foreach ($rp in $readableProfiles) {
+    if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+    foreach ($spec in $rcChromiumSpecs) {
+        if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+        $pDirs = Get-RcBrowserProfileDirs -UserRoot $rp.raw_path -Spec $spec
+        foreach ($pDir in $pDirs) {
+            if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+            $profLabel = [System.IO.Path]::GetFileName($pDir)
+            $mergedExt = @{}
+            foreach ($pfName in @("Secure Preferences", "Preferences")) {
+                $pfPath = Join-Path $pDir $pfName
+                if (-not (Test-Path -LiteralPath $pfPath)) { continue }
+                $pj = Read-SafeJsonFile $pfPath 8388608
+                if ($null -eq $pj) { continue }
+                $extNode = Get-SafeProp $pj "extensions" $null
+                $settings = Get-SafeProp $extNode "settings" $null
+                if ($null -eq $settings) { continue }
+                foreach ($ep in $settings.PSObject.Properties) {
+                    $eid = [string]$ep.Name
+                    if (-not $mergedExt.ContainsKey($eid) -and $null -ne $ep.Value) {
+                        $mergedExt[$eid] = $ep.Value
+                    }
+                }
+            }
+            foreach ($eid in @($mergedExt.Keys)) {
+                if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+                if ($rcExtAudit.Count -ge 100) { break }
+                $entry = $mergedExt[$eid]
+                $loc = [int](Get-SafeProp $entry "location" 0)
+                $stateRaw = Get-SafeProp $entry "state" $null
+                $state = if ($null -ne $stateRaw) { [int]$stateRaw } else { -1 }
+                $stateLbl = if ($state -eq 1) { "active" } elseif ($state -eq 0) { "disabled" } else { "historical_or_removed" }
+                $fromWsRaw = Get-SafeProp $entry "from_webstore" $null
+                $fromWs = if ($null -ne $fromWsRaw) { [bool]$fromWsRaw } else { $true }
+                $instUtc = Convert-WebKitMicrosToUtc (Get-SafeProp $entry "install_time" (Get-SafeProp $entry "last_update_time" ""))
+                $extPath = [string](Get-SafeProp $entry "path" "")
+                $resolvedDir = ""
+                if ($extPath) {
+                    if ([System.IO.Path]::IsPathRooted($extPath)) { $resolvedDir = $extPath }
+                    else { $resolvedDir = Join-Path (Join-Path $pDir "Extensions") $extPath }
+                }
+                $mj = $null
+                if ($resolvedDir -and (Test-Path -LiteralPath (Join-Path $resolvedDir "manifest.json"))) {
+                    $mj = Read-SafeJsonFile (Join-Path $resolvedDir "manifest.json") 262144
+                }
+                $embMan = Get-SafeProp $entry "manifest" $null
+                $name = [string](Get-SafeProp $mj "name" (Get-SafeProp $embMan "name" $eid))
+                if ($mj -and $resolvedDir -and $name -like "__MSG_*__") {
+                    $name = Resolve-ManifestName -ExtDir $resolvedDir -RawName $name
+                }
+                $ver = [string](Get-SafeProp $mj "version" (Get-SafeProp $embMan "version" ""))
+                $mv = [int](Get-SafeProp $mj "manifest_version" (Get-SafeProp $embMan "manifest_version" 0))
+                $gPermsNode = Get-SafeProp $entry "granted_permissions" $null
+                $grantedPerms = @()
+                if ($null -ne $gPermsNode) {
+                    $gpList = New-Object System.Collections.Generic.List[string]
+                    foreach ($ga in @((Get-SafeProp $gPermsNode "api" @()) | Where-Object { $_ })) { $gpList.Add([string]$ga) }
+                    foreach ($gh in @((Get-SafeProp $gPermsNode "explicit_host" @()) | Where-Object { $_ })) { $gpList.Add([string]$gh) }
+                    $grantedPerms = @($gpList.ToArray() | Select-Object -First 20)
+                }
+                $mPerms = @((Get-SafeProp $mj "permissions" @()) | Where-Object { $_ } | Select-Object -First 20)
+                $hPerms = @((Get-SafeProp $mj "host_permissions" @()) | Where-Object { $_ } | Select-Object -First 20)
+                $hasContentScripts = (@((Get-SafeProp $mj "content_scripts" @()) | Where-Object { $null -ne $_ }).Count -gt 0)
+                $hasBackground = ($null -ne (Get-SafeProp $mj "background" $null))
+                $hasExtConn = ($null -ne (Get-SafeProp $mj "externally_connectable" $null))
+
+                $isUnpackedOrNonStore = ($loc -in @(4, 5, 8, 10)) -or (-not $fromWs)
+                $dedup = "$($rp.tag)|$($spec.Browser)|$profLabel|$eid|$ver"
+                if ($rcExtSeen.ContainsKey($dedup)) { continue }
+                $rcExtSeen[$dedup] = $true
+
+                $sinksFound = New-Object System.Collections.Generic.List[string]
+                $sinkSet = @{}
+                $extDomains = New-Object System.Collections.Generic.List[string]
+                $domSet = @{}
+                $filesScanned = 0
+
+                if ($isUnpackedOrNonStore -and $resolvedDir -and (Test-Path -LiteralPath $resolvedDir)) {
+                    try {
+                        $srcFiles = New-Object System.Collections.Generic.List[object]
+                        $queue = New-Object System.Collections.Generic.Queue[string]
+                        $queue.Enqueue($resolvedDir)
+                        $visitedDirs = 0
+                        while ($queue.Count -gt 0 -and $srcFiles.Count -lt 50 -and $visitedDirs -lt 30) {
+                            $curD = $queue.Dequeue()
+                            $visitedDirs++
+                            $entries = @(Get-ChildItem -LiteralPath $curD -Force -ErrorAction SilentlyContinue | Select-Object -First 60)
+                            foreach ($ce in $entries) {
+                                if ($ce.PSIsContainer) {
+                                    $queue.Enqueue($ce.FullName)
+                                } elseif ($ce.Extension -match '^(?i)\.(js|mjs|cjs|html|htm)$' -and $ce.Length -le 524288) {
+                                    $srcFiles.Add($ce)
+                                    if ($srcFiles.Count -ge 50) { break }
+                                }
+                            }
+                        }
+                        foreach ($sf in $srcFiles) {
+                            if (-not (Test-RcBudget)) { $rcTimedOut = $true; break }
+                            if (Test-IsDeniedPrivacyPath $sf.FullName) { continue }
+                            $sfs = $null
+                            try {
+                                $sfs = [System.IO.File]::Open($sf.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                                $sr = New-Object System.IO.StreamReader($sfs, [System.Text.Encoding]::UTF8, $true)
+                                try {
+                                    $txt = $sr.ReadToEnd()
+                                    $filesScanned++
+                                    foreach ($sd in $rcSinkDefs) {
+                                        if (-not $sinkSet.ContainsKey($sd.Name) -and $txt -match $sd.Rx) {
+                                            $sinkSet[$sd.Name] = $true
+                                            $sinksFound.Add($sd.Name)
+                                        }
+                                    }
+                                    foreach ($um in [regex]::Matches($txt, $rcExtUrlRx)) {
+                                        if ($extDomains.Count -ge 25) { break }
+                                        $dom = Get-DomainOnly -RawUrl $um.Value
+                                        if ($dom -and (-not $domSet.ContainsKey($dom))) {
+                                            $domSet[$dom] = $true
+                                            $extDomains.Add($dom)
+                                        }
+                                    }
+                                } finally { $sr.Close() }
+                            } catch {} finally {
+                                if ($null -ne $sfs) { $sfs.Dispose() }
+                            }
+                        }
+                    } catch {}
+                }
+
+                $hasCredSink = ($sinkSet.ContainsKey("chrome.cookies") -or $sinkSet.ContainsKey("document.cookie") -or $sinkSet.ContainsKey("localStorage") -or $sinkSet.ContainsKey("sessionStorage"))
+                $hasNetSink = ($sinkSet.ContainsKey("fetch(") -or $sinkSet.ContainsKey("XMLHttpRequest") -or $sinkSet.ContainsKey("WebSocket") -or $sinkSet.ContainsKey("navigator.sendBeacon"))
+                $capabilityFlag = if ($isUnpackedOrNonStore -and $hasCredSink -and $hasNetSink -and $extDomains.Count -gt 0) { "high_capability_sinks" } elseif ($isUnpackedOrNonStore) { "unpacked_or_non_store" } else { "standard" }
+
+                $rcExtAudit.Add([ordered]@{
+                    profile_tag           = $rp.tag
+                    browser               = $spec.Browser
+                    profile               = $profLabel
+                    id                    = $eid
+                    name                  = $name
+                    version               = $ver
+                    manifest_version      = $mv
+                    location              = $loc
+                    state                 = $state
+                    state_label           = $stateLbl
+                    from_webstore         = $fromWs
+                    install_time_utc      = $instUtc
+                    granted_permissions   = @($grantedPerms)
+                    permissions           = @($mPerms)
+                    host_permissions      = @($hPerms)
+                    has_content_scripts   = $hasContentScripts
+                    has_background        = $hasBackground
+                    externally_connectable = $hasExtConn
+                    path                  = $extPath
+                    source_files_scanned  = $filesScanned
+                    sensitive_sinks       = @($sinksFound.ToArray())
+                    external_domains      = @($extDomains.ToArray())
+                    capability_flag       = $capabilityFlag
+                    proof_type            = "CAPABILITY_ONLY"
+                })
+
+                if ($isUnpackedOrNonStore -and $instUtc) {
+                    Add-RcTimeline -List $rcTimelineRaw -TimestampUtc $instUtc -Category "extension_install" -Source "extension_deep_audit" -ProofType "CAPABILITY_ONLY" -Confidence "Medium" -Summary ("Extension " + $spec.Browser + " loc=" + $loc + " (" + $stateLbl + "): " + $name + " sinks=" + $sinksFound.Count)
+                }
+            }
+        }
+    }
+}
+
+# Correlate existing RMM/AnyDesk traces from Module 11 into timeline
+foreach ($rm in @($rmmFound)) {
+    $rt = [string](Get-SafeProp $rm "mtime_utc" (Get-SafeProp $rm "last_seen_utc" ""))
+    if ($rt) {
+        Add-RcTimeline -List $rcTimelineRaw -TimestampUtc $rt -Category "rmm_session" -Source "rmm_and_network" -ProofType "PRESENCE_ONLY" -Confidence "Medium" -Summary ("RMM trace: " + [string](Get-SafeProp $rm "name" "RMM"))
+    }
+}
+
+# 13F. Unified retention gap markers & chronological UTC attribution timeline
+foreach ($rk in @($rcRetention.Keys)) {
+    $rw = $rcRetention[$rk]
+    if ($rw.status -in @("ACCESS_DENIED", "LOG_ROTATED_OR_EXPIRED", "NON_ADMIN", "DISABLED", "NOT_AUDITED", "LOCKED_HIVE_SKIPPED", "SRUMUTIL_TIMEOUT", "SRUMUTIL_UNAVAILABLE")) {
+        Add-RcTimeline -List $rcTimelineRaw -TimestampUtc $script:ScanStartUtc.ToString("yyyy-MM-ddTHH:mm:ssZ") -Category "execution_proof" -Source $rk -ProofType "RETENTION_GAP" -Confidence "High" -Summary ("Retention gap on " + $rk + ": " + $rw.status + " " + $rw.note)
+    }
+}
+
+$rcTimelineSorted = @($rcTimelineRaw.ToArray() | Sort-Object { $_.timestamp_utc } -Descending | Select-Object -First 150)
+
+$rootCauseAttribution = [ordered]@{
+    schema_note          = "cleanroom.v3.4 module 13 (read-only, retention-honest, capability separated from execution proof)"
+    elapsed_ms           = $rcWatch.ElapsedMilliseconds
+    timed_out            = $rcTimedOut
+    sort_order           = "newest_first"
+    av_forensic_history  = $rcAvHistory
+    execution_evidence   = $rcExecution
+    download_and_archive_origin = $rcDownloadOrigin
+    exfil_and_secondary_traces  = $rcExfil
+    extension_deep_audit = [ordered]@{
+        total_count         = $rcExtAudit.Count
+        unpacked_count      = @($rcExtAudit | Where-Object { $_.location -in @(4, 5, 8, 10) -or (-not $_.from_webstore) }).Count
+        high_sink_count     = @($rcExtAudit | Where-Object { $_.capability_flag -eq "high_capability_sinks" }).Count
+        items               = @($rcExtAudit.ToArray())
+    }
+    retention_windows    = $rcRetention
+    timeline             = $rcTimelineSorted
+}
+
+$rcStatus = if ($rcTimedOut) { "TIMEOUT_SKIPPED" } elseif (-not $script:IsAdmin) { "PARTIAL" } else { "GRANTED" }
+Add-AccessAudit -Module "root_cause_attribution" -Status $rcStatus -Scope "AV logs, Prefetch, BAM/DAM, ShimCache/Amcache, History download origin, SRUM, Unpacked extension JS sinks" -Reason $(if ($rcTimedOut) { "25s internal module cap reached; partial attribution emitted." } elseif (-not $script:IsAdmin) { "Run as Admin for full Prefetch, BAM, Defender MPLog, Security 4688, and SRUM coverage." } else { "Read-only attribution collection complete." })
+Set-ModuleReceipt -ModuleId "root_cause_attribution" -Status $rcStatus -FoundCount ($rcTimelineSorted.Count + $rcExtAudit.Count) -ErrorCount $rcErr -ElapsedMs $rcWatch.ElapsedMilliseconds
+Write-Step -Idx 12 -Name "Root-Cause & Execution Attribution" -Status $(if ($rcTimedOut) { "WARN" } elseif (-not $script:IsAdmin) { "ADMIN" } else { "OK" }) -Note "TL=$($rcTimelineSorted.Count), Ext=$($rcExtAudit.Count), DL=$($rcDownloads.Count), $($rcWatch.ElapsedMilliseconds)ms"
+
+# ==============================================================================
+# MODULE 13/13: Risk Scoring, Self-Integrity Manifest & Size-Capped Export
+# ==============================================================================
+Write-Step -Idx 13 -Name "Risk Score, Manifest & Export" -Status "RUN"
 $score = 0
 $breakdown = New-Object System.Collections.Generic.List[object]
 function Add-Risk {
@@ -3138,8 +4562,8 @@ $rawReport = [ordered]@{
     schema_version = "cleanroom.v3"
     generated_at   = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
     collector      = [ordered]@{
-        name                  = "CleanRoom X-Ray v3.2 Deep Evidence Collector"
-        version               = "3.2.0"
+        name                  = "CleanRoom X-Ray v3.4 Deep Evidence Collector"
+        version               = "3.4.0"
         offline               = $true
         read_only             = $true
         sanitized             = $true
@@ -3180,7 +4604,8 @@ $rawReport = [ordered]@{
         mbam_logs            = $mbamLogs
         stealth_persistence  = $stealthPersistence
         evtx_timeline        = $evtxTimeline
-        rmm_and_network      = $rmmAndNetwork
+        rmm_and_network        = $rmmAndNetwork
+        root_cause_attribution = $rootCauseAttribution
     }
 }
 
@@ -3199,7 +4624,8 @@ $trimTargets = @(
     @{ Mod = "rmm_and_network"; Key = "listening_ports"; Keep = 25 },
     @{ Mod = "rmm_and_network"; Key = "dns_cache"; Keep = 15 },
     @{ Mod = "execution_artifacts"; Key = "recent_lnk"; Keep = 25 },
-    @{ Mod = "evtx_timeline"; Key = "events"; Keep = 60 }
+    @{ Mod = "evtx_timeline"; Key = "events"; Keep = 60 },
+    @{ Mod = "root_cause_attribution"; Key = "timeline"; Keep = 80 }
 )
 foreach ($tt in $trimTargets) {
     if ($jsonBytes -le $script:MaxJsonBytes) { break }
@@ -3234,14 +4660,14 @@ $summaryPath = Join-Path $bundleDir "cleanroom_summary.txt"
 $grantedCnt = @($script:ModuleManifest.Keys | Where-Object { $script:ModuleManifest[$_].status -eq "GRANTED" }).Count
 $summaryLines = @(
     "================================================================",
-    "  CLEANROOM X-RAY v3.2 |  DEEP EVIDENCE SUMMARY (cleanroom.v3)",
+    "  CLEANROOM X-RAY v3.4 |  DEEP EVIDENCE SUMMARY (cleanroom.v3)",
     "================================================================",
     "Generated UTC : $($sanitizedReport.generated_at)",
     "Identity Mode : $(if ($script:MaskActive) { 'ANONYMIZED TAGS ([USER_XX_xxxx])' } else { 'UNMASKED (Local Only)' })",
     "Host / User   : $script:DisplayHost / $script:DisplayUser",
     "OS            : $osCaption (Build $osBuild)",
     "Risk Score    : $score / 100  [$verdict]",
-    "Modules OK    : $grantedCnt / 12  ($($sanitizedReport.collector_manifest.total_elapsed_ms) ms, $finalBytes bytes)",
+    "Modules OK    : $grantedCnt / 13  ($($sanitizedReport.collector_manifest.total_elapsed_ms) ms, $finalBytes bytes)",
     "Timed Out     : $(@($script:ModuleManifest.Keys | Where-Object { $script:ModuleManifest[$_].status -eq 'TIMEOUT_SKIPPED' }).Count) module(s)",
     "Profiles      : $($scannedProfiles.Count) scanned / $($expectedSids.Count) expected",
     "----------------------------------------------------------------",
@@ -3253,6 +4679,7 @@ $summaryLines = @(
     "6. Stealth Persistence  : $suspPersCount suspicious (WMI=$($wmiSubs.Count), Tasks=$($schedTasks.Count), COM=$($hkcuComHijacks.Count))",
     "7. EVTX Timeline        : $($evSorted.Count) events (True wakes=$trueWakes, Off-hours=$offHoursWakes, Sec=$secStatus)",
     "8. RMM / Network        : $($rmmFound.Count) RMM | $($wininetProxies.Count) proxy | $flaggedDnsCnt DNS flags | $($fwRules.Count) FW rules",
+    "9. Root-Cause (v3.4)    : TL=$($rcTimelineSorted.Count) | Ext=$($rcExtAudit.Count) | DL=$($rcDownloads.Count) | AVFam=$($rcVerifiedFamilies.Count)",
     "----------------------------------------------------------------",
     "GUARANTEES: 0 network calls | 0 cookies/passwords read | Redacted",
     "NEXT STEP : Open https://selibrah.github.io/cleanroom-xray/",
@@ -3261,13 +4688,13 @@ $summaryLines = @(
 )
 [System.IO.File]::WriteAllText($summaryPath, ($summaryLines -join "`r`n"), $utf8NoBom)
 
-Write-Step -Idx 12 -Name "Risk Score, Manifest & Export" -Status "OK" -Note "Score=$score/100 ($verdict), $grantedCnt/12 granted, $([math]::Round($finalBytes/1024,1)) KB"
+Write-Step -Idx 13 -Name "Risk Score, Manifest & Export" -Status "OK" -Note "Score=$score/100 ($verdict), $grantedCnt/13 granted, $([math]::Round($finalBytes/1024,1)) KB"
 
 Write-Host ""
 Write-Host (Style "+==========================================================================+" "32;1")
 Write-Host (Style "  BUNDLE SAVED : $bundleDir" "32;1")
 Write-Host ("  REPORT JSON  : cleanroom_report.json  (Risk: $score/100 - $verdict)")
-Write-Host ("  COVERAGE     : $grantedCnt / 12 Modules Complete | Profiles: $($scannedProfiles.Count)/$($expectedSids.Count)")
+Write-Host ("  COVERAGE     : $grantedCnt / 13 Modules Complete | Profiles: $($scannedProfiles.Count)/$($expectedSids.Count)")
 Write-Host (Style "+--------------------------------------------------------------------------+" "90")
 Write-Host "  [DARIJA] 1) Hazz cleanroom_report.json w lo7o f:"
 Write-Host (Style "              https://selibrah.github.io/cleanroom-xray/" "36;1")
@@ -3278,5 +4705,5 @@ Write-Host (Style "+============================================================
 Write-Host ""
 
 if (-not $NoPause.IsPresent -and -not $NonInteractive.IsPresent) {
-    try { Read-Host "  Press Enter to close CleanRoom X-Ray v3.2" | Out-Null } catch {}
+    try { Read-Host "  Press Enter to close CleanRoom X-Ray v3.4" | Out-Null } catch {}
 }
