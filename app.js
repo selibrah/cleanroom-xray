@@ -1803,7 +1803,7 @@
 		dropStatus = "sending";
 		renderDropUi();
 		try {
-			const res = await fetch(dropEndpoint + "/submit", {
+			const res = await fetch(dropEndpoint + "/upload", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",

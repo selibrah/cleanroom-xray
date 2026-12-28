@@ -178,7 +178,7 @@ def make_handler(state: ReceiverState) -> type[BaseHTTPRequestHandler]:
         def do_OPTIONS(self) -> None:
             origin = self.headers.get("Origin", "").strip()
             path = self.path.split("?", 1)[0]
-            if path != "/upload":
+            if path not in ("/upload", "/submit"):
                 self.send_response(404)
                 self._send_security_and_cors(origin)
                 self.send_header("Content-Length", "0")
@@ -204,7 +204,7 @@ def make_handler(state: ReceiverState) -> type[BaseHTTPRequestHandler]:
         def do_POST(self) -> None:
             origin = self.headers.get("Origin", "").strip()
             path = self.path.split("?", 1)[0]
-            if path != "/upload":
+            if path not in ("/upload", "/submit"):
                 self._send_json(404, {"ok": False, "error": "not_found"}, origin)
                 return
             if origin and not is_allowed_origin(origin):
