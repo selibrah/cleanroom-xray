@@ -468,6 +468,27 @@
 			localTag: "Local report",
 			copyBtn: "Copy",
 			copiedShort: "Copied",
+			dropBanner: {
+				activeTitle: "Private 1-Time Drop Active",
+				activeBefore: "Scan offline, then reconnect Wi-Fi briefly and drop ",
+				activeAfter: " below to send it directly in 1 click.",
+				sendingTitle: "Sending report directly…",
+				sendingText:
+					"Uploading your sanitized JSON once to the private receiver.",
+				sentTitle: "Report sent safely ✓ — Turn off Wi-Fi now!",
+				sentText:
+					"Your report was received once and the private link is now permanently closed.",
+				errorTitle: "Private drop unavailable",
+				errorText:
+					"This 1-time drop link is closed or expired. Ask for a fresh link, or click Copy WhatsApp Summary.",
+				tooLargeText:
+					"This report exceeds the 5 MB direct drop limit. Click Copy WhatsApp Summary or Download Clean JSON.",
+				sampleBefore: "Sample report loaded — drop your real ",
+				sampleAfter: " to enable Direct Send.",
+				btnSend: "Send Report Directly",
+				btnSending: "Sending…",
+				btnSent: "Sent safely ✓",
+			},
 			verdicts: {
 				clean: "All Clear",
 				review: "Needs Review",
@@ -569,6 +590,25 @@
 			localTag: "تقرير محلي",
 			copyBtn: "نسخ",
 			copiedShort: "نُسخ",
+			dropBanner: {
+				activeTitle: "رابط إرسال خاص (لمرة واحدة) مفعّل",
+				activeBefore: "سكاني أوفلاين، من بعد شغّل الويفي غير شوية، طيّح ",
+				activeAfter: " لتحت وكليكي باش يتصيفط مباشرة.",
+				sendingTitle: "جاري إرسال التقرير مباشرة…",
+				sendingText: "يتم إرسال ملف JSON المنقّى مرة واحدة للمستقبل الخاص.",
+				sentTitle: "تم إرسال التقرير بأمان ✓ — تقدر تسدّ الويفي دابا!",
+				sentText: "وصل التقرير بنجاح وتسدّ الرابط الخاص نهائياً.",
+				errorTitle: "تعذّر الإرسال المباشر",
+				errorText:
+					"هاد الرابط ديال مرة واحدة تسدّ ولا سالا وقتو. طلب رابط جديد، ولا كليكي على نسخ ملخص واتساب.",
+				tooLargeText:
+					"حجم التقرير أكثر من 5 MB. كليكي على نسخ ملخص واتساب أو تحميل JSON منقّى.",
+				sampleBefore: "تقرير تجريبي — طيّح ملف ",
+				sampleAfter: " الحقيقي باش يتفعّل زر الإرسال المباشر.",
+				btnSend: "إرسال التقرير مباشرة",
+				btnSending: "جاري الإرسال…",
+				btnSent: "تم الإرسال ✓",
+			},
 			verdicts: {
 				clean: "سليم",
 				review: "يحتاج مراجعة",
@@ -724,6 +764,263 @@
 	let toastTimer = null;
 	let waResetTimer = null;
 	let dragDepth = 0;
+
+	/* Opt-In Direct 1-Shot Drop state (strictly in-memory only; NEVER persisted) */
+	const DROP_MAX_BYTES = 5 * 1024 * 1024;
+	const DROP_PROD_RE = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i;
+	const DROP_LOCAL_RE = /^http:\/\/127\.0\.0\.1:(\d{2,5})$/i;
+	const DROP_TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
+	let dropEndpoint = null;
+	let dropToken = null;
+	let dropActive = false;
+	let dropStatus = "idle"; // "idle" | "active" | "sending" | "sent" | "error" | "too_large"
+	let dropClosed = false;
+	let dropSentSha = "";
+	let dropSentBytes = 0;
+
+	function parseOptInDropParams() {
+		const rawHash = window.location.hash ? window.location.hash.slice(1) : "";
+		const rawSearch = window.location.search
+			? window.location.search.slice(1)
+			: "";
+		const hashParams = new URLSearchParams(rawHash);
+		const searchParams = new URLSearchParams(rawSearch);
+		const hasDrop = hashParams.has("drop") || searchParams.has("drop");
+		const hasToken = hashParams.has("t") || searchParams.has("t");
+		const params = hashParams.has("drop") ? hashParams : searchParams;
+
+		if (hasDrop || hasToken) {
+			try {
+				if (
+					window.history &&
+					typeof window.history.replaceState === "function"
+				) {
+					window.history.replaceState(null, "", window.location.pathname);
+				}
+			} catch (e) {}
+		}
+
+		if (!hasDrop || !hasToken) return;
+		const candidateDrop = String(params.get("drop") || "").trim();
+		const candidateToken = String(params.get("t") || "").trim();
+		if (!DROP_TOKEN_RE.test(candidateToken)) return;
+
+		let validOrigin = false;
+		if (DROP_PROD_RE.test(candidateDrop)) {
+			validOrigin = true;
+		} else {
+			const localMatch = candidateDrop.match(DROP_LOCAL_RE);
+			if (localMatch) {
+				const portNum = Number(localMatch[1]);
+				if (portNum >= 1 && portNum <= 65535) validOrigin = true;
+			}
+		}
+		if (!validOrigin) return;
+
+		dropEndpoint = candidateDrop;
+		dropToken = candidateToken;
+		dropActive = true;
+		dropStatus = "active";
+		dropClosed = false;
+	}
+
+	function formatBytes(n) {
+		const num = Number(n || 0);
+		if (num >= 1024 * 1024) return (num / (1024 * 1024)).toFixed(2) + " MB";
+		if (num >= 1024) return (num / 1024).toFixed(1) + " KB";
+		return num + " B";
+	}
+
+	function setTextWithFileCode(el, before, after) {
+		el.textContent = "";
+		el.appendChild(document.createTextNode(before));
+		const code = document.createElement("code");
+		code.className = "ltr-code";
+		code.setAttribute("dir", "ltr");
+		code.textContent = "cleanroom_report.json";
+		el.appendChild(code);
+		el.appendChild(document.createTextNode(after));
+	}
+
+	function renderDropUi() {
+		const banner = document.getElementById("drop-banner");
+		const sendBtn = document.getElementById("btn-send-direct");
+		const sendLabel = document.getElementById("btn-send-direct-label");
+		const waBtn = document.getElementById("btn-whatsapp");
+		const sampleNote = document.getElementById("drop-sample-note");
+
+		if (!dropActive) {
+			banner.hidden = true;
+			sendBtn.hidden = true;
+			sampleNote.hidden = true;
+			waBtn.classList.add("btn-primary");
+			waBtn.classList.remove("btn-secondary");
+			return;
+		}
+
+		const db = I18N[lang].dropBanner;
+		const titleEl = document.getElementById("drop-banner-title");
+		const textEl = document.getElementById("drop-banner-text");
+		const metaEl = document.getElementById("drop-banner-meta");
+		const iconActive = document.getElementById("drop-icon-active");
+		const iconSent = document.getElementById("drop-icon-sent");
+		const iconError = document.getElementById("drop-icon-error");
+
+		banner.hidden = false;
+		iconActive.hidden = true;
+		iconSent.hidden = true;
+		iconError.hidden = true;
+		metaEl.hidden = true;
+
+		if (dropStatus === "sent") {
+			banner.setAttribute("data-state", "sent");
+			iconSent.hidden = false;
+			titleEl.textContent = db.sentTitle;
+			textEl.textContent = db.sentText;
+			const parts = [];
+			if (/^[a-f0-9]{12,64}$/i.test(dropSentSha)) {
+				parts.push("SHA-256: " + dropSentSha.slice(0, 12));
+			}
+			if (dropSentBytes > 0) {
+				parts.push(formatBytes(dropSentBytes));
+			}
+			if (parts.length > 0) {
+				metaEl.textContent = parts.join(" · ");
+				metaEl.hidden = false;
+			}
+		} else if (dropStatus === "error" || dropStatus === "too_large") {
+			banner.setAttribute("data-state", "error");
+			iconError.hidden = false;
+			titleEl.textContent = db.errorTitle;
+			textEl.textContent =
+				dropStatus === "too_large" ? db.tooLargeText : db.errorText;
+		} else if (dropStatus === "sending") {
+			banner.setAttribute("data-state", "active");
+			iconActive.hidden = false;
+			titleEl.textContent = db.sendingTitle;
+			textEl.textContent = db.sendingText;
+		} else {
+			banner.setAttribute("data-state", "active");
+			iconActive.hidden = false;
+			titleEl.textContent = db.activeTitle;
+			setTextWithFileCode(textEl, db.activeBefore, db.activeAfter);
+		}
+
+		const isLocalReport =
+			Boolean(currentReport) && currentSourceKind === "local";
+		const isSampleReport =
+			Boolean(currentReport) && currentSourceKind === "sample";
+
+		if (isSampleReport && dropStatus !== "sent") {
+			sampleNote.hidden = false;
+			setTextWithFileCode(sampleNote, db.sampleBefore, db.sampleAfter);
+		} else {
+			sampleNote.hidden = true;
+		}
+
+		if (isLocalReport) {
+			sendBtn.hidden = false;
+			waBtn.classList.remove("btn-primary");
+			waBtn.classList.add("btn-secondary");
+			if (dropStatus === "sent") {
+				sendLabel.textContent = db.btnSent;
+				sendBtn.disabled = true;
+			} else if (dropStatus === "sending") {
+				sendLabel.textContent = db.btnSending;
+				sendBtn.disabled = true;
+			} else if (dropClosed || !dropToken) {
+				sendLabel.textContent = db.btnSend;
+				sendBtn.disabled = true;
+			} else {
+				sendLabel.textContent = db.btnSend;
+				sendBtn.disabled = false;
+			}
+		} else {
+			sendBtn.hidden = true;
+			waBtn.classList.add("btn-primary");
+			waBtn.classList.remove("btn-secondary");
+		}
+	}
+
+	async function sendReportDirectly() {
+		if (
+			!dropActive ||
+			!dropEndpoint ||
+			!dropToken ||
+			dropClosed ||
+			dropStatus === "sending" ||
+			dropStatus === "sent"
+		) {
+			return;
+		}
+		if (!currentReport || currentSourceKind !== "local") return;
+
+		const clean = buildRedactedReport(currentReport);
+		if (!clean || typeof clean !== "object" || Array.isArray(clean)) {
+			showToast(I18N[lang].toasts.invalid);
+			return;
+		}
+
+		const payload = JSON.stringify(clean);
+		const byteLen =
+			typeof TextEncoder === "function"
+				? new TextEncoder().encode(payload).length
+				: payload.length;
+		if (byteLen > DROP_MAX_BYTES) {
+			dropStatus = "too_large";
+			renderDropUi();
+			return;
+		}
+
+		const endpoint = dropEndpoint;
+		const token = dropToken;
+		dropStatus = "sending";
+		renderDropUi();
+
+		try {
+			const res = await fetch(endpoint + "/upload", {
+				method: "POST",
+				mode: "cors",
+				credentials: "omit",
+				headers: {
+					"Content-Type": "application/json",
+					"X-CleanRoom-Token": token,
+				},
+				body: payload,
+			});
+
+			if (res.ok) {
+				let data = null;
+				try {
+					data = await res.json();
+				} catch (e) {}
+				if (data && data.ok === true) {
+					dropStatus = "sent";
+					dropClosed = true;
+					dropToken = null;
+					dropEndpoint = null;
+					dropSentSha = typeof data.sha256 === "string" ? data.sha256 : "";
+					dropSentBytes = Number(data.bytes || byteLen);
+					renderDropUi();
+					window.scrollTo({ top: 0, behavior: "smooth" });
+					return;
+				}
+			}
+
+			if (res.status === 410 || res.status === 403) {
+				dropClosed = true;
+				dropToken = null;
+				dropEndpoint = null;
+			}
+			dropStatus = res.status === 413 ? "too_large" : "error";
+			renderDropUi();
+			window.scrollTo({ top: 0, behavior: "smooth" });
+		} catch (e) {
+			dropStatus = "error";
+			renderDropUi();
+			window.scrollTo({ top: 0, behavior: "smooth" });
+		}
+	}
 
 	/* Safe storage helpers */
 	function safeGet(key) {
@@ -1031,6 +1328,7 @@
 		if (currentReport) {
 			renderReport();
 		}
+		renderDropUi();
 		renderChecklist();
 	}
 
@@ -1084,6 +1382,7 @@
 
 		renderStatusGrid();
 		renderDetailPanel();
+		renderDropUi();
 	}
 
 	function renderStatusGrid() {
@@ -1776,7 +2075,16 @@
 							(sys.hostname || "REDACTED") +
 							" | Build " +
 							(sys.os_build || "—"),
-						"Defender: " + Number(sc.defender_threats || 0) + (Number(sc.defender_threats || 0) === 1 ? " threat" : " threats") + " | " + Number(sc.defender_exclusions || 0) + (Number(sc.defender_exclusions || 0) === 1 ? " exclusion" : " exclusions"),
+						"Defender: " +
+							Number(sc.defender_threats || 0) +
+							(Number(sc.defender_threats || 0) === 1
+								? " threat"
+								: " threats") +
+							" | " +
+							Number(sc.defender_exclusions || 0) +
+							(Number(sc.defender_exclusions || 0) === 1
+								? " exclusion"
+								: " exclusions"),
 						"Suspicious Files (High): " + (sc.suspicious_drops_high || 0),
 						"Startup Flags: " + (sc.persistence_flags || 0),
 						"High-Risk Extensions: " + (sc.high_risk_extensions || 0),
@@ -1950,6 +2258,9 @@
 		});
 
 	document
+		.getElementById("btn-send-direct")
+		.addEventListener("click", sendReportDirectly);
+	document
 		.getElementById("btn-whatsapp")
 		.addEventListener("click", copyWhatsAppSummary);
 	document
@@ -2094,6 +2405,7 @@
 	});
 
 	/* Boot */
+	parseOptInDropParams();
 	applyTheme();
 	applyI18n();
 })();

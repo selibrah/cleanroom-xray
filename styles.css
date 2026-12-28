@@ -429,6 +429,124 @@ html[lang="ar"] .hero-title {
   color: var(--ink);
 }
 
+.btn:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.btn-send-direct {
+  background: var(--emerald);
+  color: #FFFFFF;
+}
+
+.btn-send-direct:hover:not(:disabled) {
+  background: #047857;
+}
+
+[data-theme="dark"] .btn-send-direct {
+  background: #10B981;
+  color: #052E16;
+}
+
+[data-theme="dark"] .btn-send-direct:hover:not(:disabled) {
+  background: #34D399;
+}
+
+/* Opt-In Private 1-Time Drop Banner */
+.drop-banner {
+  margin-bottom: 18px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.drop-banner[data-state="active"] {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.drop-banner[data-state="sent"] {
+  border-color: var(--emerald-border);
+  background: var(--emerald-bg);
+}
+
+.drop-banner[data-state="error"] {
+  border-color: var(--amber-border);
+  background: var(--amber-bg);
+}
+
+.drop-banner-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+  background: var(--surface-subtle);
+  color: var(--ink);
+  border: 1px solid var(--border);
+}
+
+.drop-banner[data-state="sent"] .drop-banner-icon {
+  background: var(--surface);
+  color: var(--emerald);
+  border-color: var(--emerald-border);
+}
+
+.drop-banner[data-state="error"] .drop-banner-icon {
+  background: var(--surface);
+  color: var(--amber);
+  border-color: var(--amber-border);
+}
+
+.drop-banner-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.drop-banner-title {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.drop-banner[data-state="sent"] .drop-banner-title {
+  color: var(--emerald);
+}
+
+.drop-banner[data-state="error"] .drop-banner-title {
+  color: var(--amber);
+}
+
+.drop-banner-text {
+  margin: 2px 0 0;
+  font-size: 0.87rem;
+  color: var(--ink-secondary);
+}
+
+.drop-banner[data-state="sent"] .drop-banner-text,
+.drop-banner[data-state="error"] .drop-banner-text {
+  color: var(--ink);
+}
+
+.drop-banner-meta {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+
+.drop-sample-note {
+  margin: 10px 0 0;
+  font-size: 0.84rem;
+  color: var(--amber);
+}
+
 .text-link-btn {
   display: inline-flex;
   align-items: center;
