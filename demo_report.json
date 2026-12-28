@@ -1,0 +1,381 @@
+{
+	"schema_version": "cleanroom.v1",
+	"generated_at": "2026-12-28T09:42:18Z",
+	"collector": {
+		"name": "CleanRoom X-Ray Offline Collector",
+		"version": "1.0.0",
+		"offline": true,
+		"read_only": true,
+		"sanitized": true
+	},
+	"risk_score": 78,
+	"verdict": "ALERT",
+	"summary_counts": {
+		"defender_threats": 1,
+		"defender_exclusions": 2,
+		"suspicious_drops_high": 2,
+		"persistence_flags": 3,
+		"network_flags": 1,
+		"high_risk_extensions": 1,
+		"off_hours_wakes": 4
+	},
+	"modules": {
+		"system_info": {
+			"status": "review",
+			"identity_masked": true,
+			"hostname": "PC-DEMO84",
+			"username": "USER-DEMO21",
+			"os_name": "Microsoft Windows 11 Pro (Demo Sample)",
+			"os_version": "10.0.22631",
+			"os_build": "22631",
+			"architecture": "AMD64",
+			"uptime_hours": 14.5,
+			"is_admin": true,
+			"powershell_ver": "5.1.22621",
+			"defender_status": {
+				"available": true,
+				"antivirus_enabled": true,
+				"realtime_protection": true,
+				"behavior_monitor_enabled": false,
+				"ioav_protection_enabled": true,
+				"tamper_protected": false,
+				"signature_age_days": 1,
+				"quick_scan_age_days": 12
+			}
+		},
+		"defender_audit": {
+			"status": "alert",
+			"threat_count": 1,
+			"detection_count": 1,
+			"exclusion_count": 2,
+			"note": "",
+			"exclusions": {
+				"paths": ["%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync"],
+				"processes": [],
+				"extensions": [".dll"],
+				"ips": []
+			},
+			"threats": [
+				{
+					"threat_id": "2147900001",
+					"name": "TrojanSpy:Win32/DemoStealer!ml",
+					"severity_id": 5,
+					"is_active": false,
+					"did_execute": true,
+					"resources": [
+						"file:_C:\\Users\\USER-DEMO\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll"
+					]
+				}
+			],
+			"detections": [
+				{
+					"threat_id": "2147900001",
+					"detected_at": "2026-12-27T02:18:44Z",
+					"process": "C:\\Windows\\System32\\rundll32.exe",
+					"action_ok": true,
+					"resources": [
+						"%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll"
+					]
+				}
+			]
+		},
+		"suspicious_drops": {
+			"status": "alert",
+			"files_checked": 348,
+			"flagged_count": 3,
+			"high_risk_cnt": 2,
+			"items": [
+				{
+					"name": "sync_helper.dll",
+					"location": "%LOCALAPPDATA%",
+					"path": "%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",
+					"extension": ".dll",
+					"size_kb": 412.5,
+					"modified_at": "2026-12-26T23:51:10Z",
+					"created_at": "2026-12-26T23:51:10Z",
+					"recent_30d": true,
+					"sig_status": "NotSigned",
+					"signer": "",
+					"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+					"risk": "high"
+				},
+				{
+					"name": "update_check.ps1",
+					"location": "%APPDATA%",
+					"path": "%USERPROFILE%\\AppData\\Roaming\\NetUtilDemo\\update_check.ps1",
+					"extension": ".ps1",
+					"size_kb": 18.2,
+					"modified_at": "2026-12-27T01:09:03Z",
+					"created_at": "2026-12-27T01:09:03Z",
+					"recent_30d": true,
+					"sig_status": "NotSigned",
+					"signer": "",
+					"sha256": "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4",
+					"risk": "high"
+				},
+				{
+					"name": "demo_installer_v2.exe",
+					"location": "Downloads",
+					"path": "%USERPROFILE%\\Downloads\\demo_installer_v2.exe",
+					"extension": ".exe",
+					"size_kb": 2940.0,
+					"modified_at": "2026-12-10T14:22:00Z",
+					"created_at": "2026-12-10T14:22:00Z",
+					"recent_30d": true,
+					"sig_status": "HashMismatch",
+					"signer": "Unknown Demo Publisher",
+					"sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+					"risk": "medium"
+				}
+			]
+		},
+		"power_timeline": {
+			"status": "review",
+			"window_days": 30,
+			"total_events": 8,
+			"off_hours_wakes": 4,
+			"events": [
+				{
+					"event_id": 507,
+					"event_type": "Modern Standby (Exit/Wake)",
+					"provider": "Microsoft-Windows-Kernel-Power",
+					"time_utc": "2026-12-27T03:12:41Z",
+					"local_hour": 3,
+					"off_hours": true,
+					"summary": "The system is exiting connected standby (Demo event)."
+				},
+				{
+					"event_id": 506,
+					"event_type": "Modern Standby (Entering)",
+					"provider": "Microsoft-Windows-Kernel-Power",
+					"time_utc": "2026-12-27T02:44:15Z",
+					"local_hour": 2,
+					"off_hours": false,
+					"summary": "The system is entering connected standby (Demo event)."
+				},
+				{
+					"event_id": 107,
+					"event_type": "Wake (Kernel-Power Resume)",
+					"provider": "Microsoft-Windows-Kernel-Power",
+					"time_utc": "2026-12-27T02:05:19Z",
+					"local_hour": 2,
+					"off_hours": true,
+					"summary": "The system has resumed from sleep (Demo event)."
+				},
+				{
+					"event_id": 42,
+					"event_type": "Sleep (Entering)",
+					"provider": "Microsoft-Windows-Kernel-Power",
+					"time_utc": "2026-12-26T23:59:10Z",
+					"local_hour": 23,
+					"off_hours": false,
+					"summary": "The system is entering sleep (Demo event)."
+				},
+				{
+					"event_id": 1,
+					"event_type": "Wake (Power-Troubleshooter)",
+					"provider": "Microsoft-Windows-Power-Troubleshooter",
+					"time_utc": "2026-12-26T04:18:02Z",
+					"local_hour": 4,
+					"off_hours": true,
+					"summary": "Wake Source: Timer - Scheduled task wake (Demo event)."
+				},
+				{
+					"event_id": 107,
+					"event_type": "Wake (Kernel-Power Resume)",
+					"provider": "Microsoft-Windows-Kernel-Power",
+					"time_utc": "2026-12-25T01:49:33Z",
+					"local_hour": 1,
+					"off_hours": true,
+					"summary": "The system has resumed from sleep (Demo event)."
+				},
+				{
+					"event_id": 1,
+					"event_type": "Wake (Power-Troubleshooter)",
+					"provider": "Microsoft-Windows-Power-Troubleshooter",
+					"time_utc": "2026-12-24T10:04:11Z",
+					"local_hour": 10,
+					"off_hours": false,
+					"summary": "Wake Source: Power Button (Demo event)."
+				},
+				{
+					"event_id": 42,
+					"event_type": "Sleep (Entering)",
+					"provider": "Microsoft-Windows-Kernel-Power",
+					"time_utc": "2026-12-23T22:45:00Z",
+					"local_hour": 22,
+					"off_hours": false,
+					"summary": "The system is entering sleep (Demo event)."
+				}
+			]
+		},
+		"persistence": {
+			"status": "alert",
+			"suspicious_count": 3,
+			"run_keys": [
+				{
+					"hive": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+					"name": "NetUtilSyncDemo",
+					"command": "rundll32.exe \"%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll\",Init",
+					"suspicious": true
+				},
+				{
+					"hive": "HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+					"name": "SecurityHealth",
+					"command": "C:\\Windows\\system32\\SecurityHealthSystray.exe",
+					"suspicious": false
+				}
+			],
+			"startup_items": [
+				{
+					"scope": "User",
+					"name": "DemoCloudSync.lnk",
+					"path": "%USERPROFILE%\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\DemoCloudSync.lnk",
+					"modified_at": "2026-12-26T23:54:00Z"
+				}
+			],
+			"scheduled_tasks": [
+				{
+					"name": "DemoHealthRefresh",
+					"path": "\\",
+					"state": "Ready",
+					"action": "powershell.exe -WindowStyle Hidden -File \"%USERPROFILE%\\AppData\\Roaming\\NetUtilDemo\\update_check.ps1\"",
+					"suspicious": true
+				},
+				{
+					"name": "DemoBackupWeekly",
+					"path": "\\DemoTools\\",
+					"state": "Ready",
+					"action": "C:\\Program Files\\DemoBackup\\backup.exe --quiet",
+					"suspicious": false
+				}
+			],
+			"auto_services": [
+				{
+					"name": "DemoAudioHelper",
+					"display": "Demo Audio Control Service",
+					"state": "Running",
+					"path": "C:\\Program Files\\DemoAudio\\service.exe",
+					"suspicious": false
+				}
+			],
+			"hosts_overrides": ["198.51.100.42 verify-example.invalid"]
+		},
+		"network_snapshot": {
+			"status": "alert",
+			"listening_count": 3,
+			"outbound_count": 4,
+			"suspicious_count": 1,
+			"listening": [
+				{
+					"local_ip": "127.0.0.1",
+					"local_port": 44500,
+					"pid": 6120,
+					"process": "rundll32",
+					"path": "%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",
+					"suspicious": true
+				},
+				{
+					"local_ip": "0.0.0.0",
+					"local_port": 445,
+					"pid": 4,
+					"process": "System",
+					"path": "",
+					"suspicious": false
+				},
+				{
+					"local_ip": "127.0.0.1",
+					"local_port": 5173,
+					"pid": 4412,
+					"process": "node",
+					"path": "C:\\Program Files\\nodejs\\node.exe",
+					"suspicious": false
+				}
+			],
+			"outbound": [
+				{
+					"local_ip": "192.0.2.15",
+					"local_port": 53411,
+					"remote_ip": "203.0.113.77",
+					"remote_port": 8443,
+					"pid": 6120,
+					"process": "rundll32",
+					"path": "%USERPROFILE%\\AppData\\Local\\Temp\\CacheSync\\sync_helper.dll",
+					"suspicious": true
+				},
+				{
+					"local_ip": "192.0.2.15",
+					"local_port": 53302,
+					"remote_ip": "198.51.100.10",
+					"remote_port": 443,
+					"pid": 3890,
+					"process": "chrome",
+					"path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+					"suspicious": false
+				},
+				{
+					"local_ip": "192.0.2.15",
+					"local_port": 53288,
+					"remote_ip": "198.51.100.25",
+					"remote_port": 443,
+					"pid": 3890,
+					"process": "chrome",
+					"path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+					"suspicious": false
+				},
+				{
+					"local_ip": "192.0.2.15",
+					"local_port": 53110,
+					"remote_ip": "203.0.113.12",
+					"remote_port": 443,
+					"pid": 2104,
+					"process": "msedge",
+					"path": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+					"suspicious": false
+				}
+			]
+		},
+		"browser_extensions": {
+			"status": "alert",
+			"total_count": 3,
+			"high_risk_count": 1,
+			"items": [
+				{
+					"browser": "Chrome",
+					"profile": "Default",
+					"id": "demoextaaaaaaaaaaaaaaaaaaaaaaaaa",
+					"name": "Demo PDF FastHelper (Suspicious Sample)",
+					"version": "1.9.4",
+					"high_risk_permissions": [
+						"cookies",
+						"webRequest",
+						"clipboardRead",
+						"<all_urls>"
+					],
+					"permission_count": 7,
+					"risk": "high"
+				},
+				{
+					"browser": "Chrome",
+					"profile": "Default",
+					"id": "demoextbbbbbbbbbbbbbbbbbbbbbbbbb",
+					"name": "Demo Dark Reader Style",
+					"version": "4.2.0",
+					"high_risk_permissions": ["scripting"],
+					"permission_count": 3,
+					"risk": "medium"
+				},
+				{
+					"browser": "Edge",
+					"profile": "Default",
+					"id": "demoextccccccccccccccccccccccccc",
+					"name": "Demo Notes Offline",
+					"version": "2.0.1",
+					"high_risk_permissions": [],
+					"permission_count": 1,
+					"risk": "low"
+				}
+			]
+		}
+	}
+}

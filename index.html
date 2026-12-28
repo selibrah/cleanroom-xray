@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="CleanRoom X-Ray — 100% client-side 3D isometric voxel PC forensic viewer and offline Windows PowerShell collector (cleanroom.v1)." />
+  <title>CleanRoom X-Ray · 3D Voxel PC Forensic Viewer</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-voxel" aria-hidden="true">🧊</div>
+        <div>
+          <h1 class="brand-title">CleanRoom X-Ray <span class="mono" style="font-size:0.75em;color:var(--cyan);">v1</span></h1>
+          <p class="brand-sub" data-i18n="subtitle">فحص 3D Voxel للحاسوب · 100% وسط المتصفح · 0 رفع للإنترنت</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <span class="pill-lock">
+          <i class="dot-live" aria-hidden="true"></i>
+          <span data-i18n="offlineBadge">OFFLINE · 0 UPLOAD</span>
+        </span>
+        <button id="btn-lang" class="btn btn-lang" type="button" aria-label="Switch language">
+          FR · EN / الدارجة
+        </button>
+      </div>
+    </header>
+
+    <!-- Primary 3-Tab Navigation -->
+    <nav class="tab-bar" role="tablist" aria-label="CleanRoom Sections">
+      <button id="tab-btn-xray" class="tab-btn active" role="tab" aria-selected="true" aria-controls="panel-xray" type="button" data-tab="xray">
+        <span>🧊</span><span data-i18n="tabXray">3D Voxel PC X-Ray</span>
+      </button>
+      <button id="tab-btn-collector" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-collector" type="button" data-tab="collector">
+        <span>📥</span><span data-i18n="tabCollector">تحميل السكانر (Offline)</span>
+      </button>
+      <button id="tab-btn-playbook" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-playbook" type="button" data-tab="playbook">
+        <span>🛡️</span><span data-i18n="tabPlaybook">خطة الإنقاذ (Recovery)</span>
+      </button>
+    </nav>
+
+    <!-- TAB 1: 3D VOXEL PC X-RAY -->
+    <section id="panel-xray" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-xray">
+      <div class="xray-grid">
+        <!-- Left/Hero: 3D Isometric Voxel Canvas -->
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">
+              <span>🔬</span>
+              <span data-i18n="stageTitle">تشريح الحاسوب 3D Voxel (اسحب للتدوير · اضغط على أي مكعب)</span>
+            </h2>
+            <span id="loaded-source-pill" class="chip chip-neutral">IDLE</span>
+          </div>
+
+          <div class="stage-wrap">
+            <canvas id="voxel-pix" aria-label="3D Isometric Voxel PC Anatomy"></canvas>
+            <canvas id="voxel-hud" aria-label="Interactive Voxel Module Labels"></canvas>
+            <div class="stage-legend">
+              <div class="legend-badges">
+                <span class="legend-dot"><i style="background:var(--emerald)"></i><span data-i18n="stClean">سليم</span></span>
+                <span class="legend-dot"><i style="background:var(--amber)"></i><span data-i18n="stReview">مراجعة</span></span>
+                <span class="legend-dot"><i style="background:var(--crimson)"></i><span data-i18n="stAlert">خطر</span></span>
+              </div>
+              <span id="stage-hint" data-i18n="dragHint">اسحب الفأرة للتدوير</span>
+            </div>
+          </div>
+
+          <div class="stage-toolbar">
+            <div class="cam-btns" role="group" aria-label="Camera angle presets">
+              <button class="cam-btn active" type="button" data-cam="iso">ISO-FRONT</button>
+              <button class="cam-btn" type="button" data-cam="xray">X-RAY CUT</button>
+              <button class="cam-btn" type="button" data-cam="top">TOP-DOWN</button>
+              <button class="cam-btn" type="button" data-cam="orbit">AUTO-ORBIT</button>
+            </div>
+            <label class="explode-ctrl">
+              <span data-i18n="explodeLbl">EXPLODE</span>
+              <input id="explode-slider" type="range" min="0" max="100" value="28" />
+            </label>
+          </div>
+
+          <!-- 6 Synchronized Module Quick-Selector Tiles -->
+          <div id="subsystem-strip" class="subsystem-strip" aria-label="Forensic Subsystems"></div>
+        </div>
+
+        <!-- Right: Risk Gauge + Import/Export + Inspector -->
+        <div class="inspector-col">
+          <div class="panel score-card">
+            <div class="score-row">
+              <div>
+                <div class="mono" style="font-size:0.74rem;color:var(--text-muted);" data-i18n="riskLabel">مؤشر الخطر (RISK SCORE)</div>
+                <div id="risk-score-num" class="score-num">--</div>
+              </div>
+              <div id="verdict-badge" class="verdict-badge verdict-idle">WAITING</div>
+            </div>
+
+            <div id="risk-track" class="risk-track" aria-hidden="true"></div>
+
+            <div class="score-meta">
+              <span id="meta-host">HOST: —</span>
+              <span id="meta-os">OS: —</span>
+              <span id="meta-ts">UTC: —</span>
+            </div>
+
+            <!-- Drag & Drop Local FileReader -->
+            <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop cleanroom_report.json">
+              <input id="file-input" type="file" accept=".json,application/json" class="sr-only" />
+              <strong data-i18n="dropTitle">📂 جرّ وطلق cleanroom_report.json هنا</strong>
+              <span data-i18n="dropSub">كيتقرا 100% فالمتصفح ديالك (FileReader) · حتى بايت ما كيطلع للويب</span>
+            </div>
+
+            <div class="action-row">
+              <button id="btn-demo" class="btn btn-primary" type="button" data-i18n="btnDemo">⚡ تجربة Demo Scan</button>
+              <button id="btn-whatsapp" class="btn btn-emerald" type="button" data-i18n="btnWa">📋 نسخ تقرير WhatsApp</button>
+              <button id="btn-export" class="btn" type="button" data-i18n="btnExport">💾 تصدير JSON منقّى</button>
+            </div>
+
+            <div class="redact-box">
+              <div class="redact-title" data-i18n="redactTitle">🔒 إزالة معلومات حساسة قبل النسخ / التصدير:</div>
+              <div class="redact-checks">
+                <label><input id="chk-strip-host" type="checkbox" checked /> <span data-i18n="chkHost">Hostname</span></label>
+                <label><input id="chk-strip-user" type="checkbox" checked /> <span data-i18n="chkUser">Username</span></label>
+                <label><input id="chk-strip-ip" type="checkbox" checked /> <span data-i18n="chkIp">Local IPs</span></label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Selected Module Detail Inspector -->
+          <div class="panel">
+            <div class="panel-head">
+              <h3 id="inspector-title" class="panel-title">🛡️ Defender Shield</h3>
+              <span id="inspector-chip" class="chip chip-neutral">IDLE</span>
+            </div>
+            <div id="inspector-body" class="detail-body">
+              <div class="detail-empty" data-i18n="emptyInspector">
+                ضغط على "تجربة Demo Scan" أو طلق ملف cleanroom_report.json باش يبان التحليل المفصّل هنا.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: OFFLINE COLLECTOR DOWNLOAD -->
+    <section id="panel-collector" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-collector">
+      <div class="proof-strip">
+        <div class="proof-box">
+          <strong>0 NETWORK</strong>
+          <span data-i18n="proof1">حتى طلب للإنترنت · كيخدم فوضع الطيران</span>
+        </div>
+        <div class="proof-box">
+          <strong>0 SECRETS</strong>
+          <span data-i18n="proof2">ما كيقراش Cookies ولا كلمات السر</span>
+        </div>
+        <div class="proof-box">
+          <strong>0 EXEC</strong>
+          <span data-i18n="proof3">غير metadata و SHA-256 بلا تشغيل</span>
+        </div>
+        <div class="proof-box">
+          <strong id="collector-sha-short">SHA-256 ...</strong>
+          <span data-i18n="proof4">بصمة الكود المباشرة للتحقق</span>
+        </div>
+      </div>
+
+      <div class="collector-grid">
+        <div class="panel dl-card">
+          <h3>⚡ RUN_CLEANROOM.bat</h3>
+          <p data-i18n="batDesc">مشغّل شفاف كيفتح PowerShell قدام عينيك (بلا نوافذ مخفية) ويطلق السكانر الأوفلاين.</p>
+          <div class="action-row">
+            <a class="btn btn-primary" href="./collector/RUN_CLEANROOM.bat" download="RUN_CLEANROOM.bat" data-i18n="dlBat">📥 تحميل RUN_CLEANROOM.bat</a>
+          </div>
+        </div>
+
+        <div class="panel dl-card">
+          <h3>🧪 CleanRoom_Collector.ps1</h3>
+          <p data-i18n="ps1Desc">السكريبت الرئيسي ديال 7 وحدات قراءة فقط + شاشة Retro ASCII HUD + منقّي أسرار تلقائي.</p>
+          <div class="action-row">
+            <a class="btn btn-emerald" href="./collector/CleanRoom_Collector.ps1" download="CleanRoom_Collector.ps1" data-i18n="dlPs1">📥 تحميل CleanRoom_Collector.ps1</a>
+            <button id="btn-toggle-source" class="btn" type="button" data-i18n="btnShowSrc">👁️ قراءة الكود كامل</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4-Step Airplane Mode Guide -->
+      <div class="panel" style="margin-bottom:14px;">
+        <div class="panel-head">
+          <h3 class="panel-title">✈️ <span data-i18n="guideTitle">طريقة الاستعمال الآمن (4 خطوات فوضع الطيران)</span></h3>
+        </div>
+        <div class="steps-grid">
+          <div class="step-card">
+            <span class="step-num">01</span>
+            <h4 data-i18n="s1t">اقطع الإنترنت</h4>
+            <p data-i18n="s1d">حط البيسي فوضع الطيران (Airplane Mode) وطفّي Wi-Fi / حيد كابل الشبكة.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">02</span>
+            <h4 data-i18n="s2t">حط الملفين فمجلد واحد</h4>
+            <p data-i18n="s2d">جمع RUN_CLEANROOM.bat و CleanRoom_Collector.ps1 فنفس المجلد (مثلاً USB نقي).</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">03</span>
+            <h4 data-i18n="s3t">شغّل RUN_CLEANROOM.bat</h4>
+            <p data-i18n="s3d">غادي تبان شاشة المسح [1/7]..[7/7] ويتخلّق مجلد CleanRoom_Bundle_* فوق البيرو.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">04</span>
+            <h4 data-i18n="s4t">افتح التقرير هنا</h4>
+            <p data-i18n="s4d">جرّ cleanroom_report.json للصفحة الأولى باش تشوف 3D Voxel X-Ray بلا حتى upload.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Transparency Source Viewer -->
+      <div class="panel">
+        <div class="panel-head">
+          <h3 class="panel-title">🔍 <span data-i18n="srcTitle">مفتش الشفافية: كود CleanRoom_Collector.ps1</span></h3>
+          <span id="source-audit-pill" class="audit-pill">READY</span>
+        </div>
+        <div class="code-viewer-wrap">
+          <div id="source-meta" class="mono" style="font-size:0.78rem;color:var(--text-muted);" data-i18n="srcHint">
+            اضغط "قراءة الكود كامل" باش يتحمّل الكود من المستودع ويتفحص تلقائياً ضد أي أمر شبكة.
+          </div>
+          <pre id="source-code-pre" class="source-pre" style="display:none;"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: RECOVERY PLAYBOOK -->
+    <section id="panel-playbook" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-playbook">
+      <div class="panel playbook-hdr">
+        <div class="progress-wrap">
+          <div class="progress-label">
+            <strong data-i18n="pbTitle">تقدّم خطة الاحتواء والاسترجاع (محفوظة فالمتصفح localStorage)</strong>
+            <span id="pb-stats">0 / 0 (0%)</span>
+          </div>
+          <div class="progress-track">
+            <div id="pb-progress-fill" class="progress-fill"></div>
+          </div>
+        </div>
+        <button id="btn-reset-pb" class="btn btn-danger btn-sm" type="button" data-i18n="btnResetPb">إعادة التعيين</button>
+      </div>
+
+      <div id="playbook-phases" class="phase-grid"></div>
+    </section>
+
+    <footer class="footer-note">
+      <span data-i18n="footerLeft">CleanRoom X-Ray · أداة مفتوحة المصدر (MIT) · 100% Client-Side</span>
+      <span class="mono">Schema: cleanroom.v1 · Demo uses RFC 5737 placeholders</span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="./voxel_pc.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
