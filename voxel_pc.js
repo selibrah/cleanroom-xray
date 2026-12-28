@@ -80,7 +80,7 @@
 		},
 		{
 			key: "persistence",
-			labelAnchor: [-50, -8, -46],
+			labelAnchor: [-60, -14, -48],
 			labelDir: -1,
 			basePos: [-16, -2, -16],
 			size: [20, 14, 16],
@@ -89,7 +89,7 @@
 		},
 		{
 			key: "suspicious_drops",
-			labelAnchor: [48, -14, -46],
+			labelAnchor: [58, -18, -48],
 			labelDir: 1,
 			basePos: [14, -6, -18],
 			size: [16, 12, 18],
@@ -98,7 +98,7 @@
 		},
 		{
 			key: "network_snapshot",
-			labelAnchor: [52, -48, 34],
+			labelAnchor: [54, -50, 34],
 			labelDir: 1,
 			basePos: [18, -32, 14],
 			size: [12, 18, 16],
@@ -107,7 +107,7 @@
 		},
 		{
 			key: "browser_extensions",
-			labelAnchor: [48, 22, 46],
+			labelAnchor: [54, 28, 48],
 			labelDir: 1,
 			basePos: [16, 14, 24],
 			size: [16, 12, 14],
@@ -116,7 +116,7 @@
 		},
 		{
 			key: "power_timeline",
-			labelAnchor: [-46, 24, 42],
+			labelAnchor: [-56, 36, 48],
 			labelDir: -1,
 			basePos: [-16, 18, 20],
 			size: [18, 10, 12],
@@ -576,6 +576,7 @@
 
 			// Draw Crisp High-DPI HUD Labels & Hitboxes
 			hctx.clearRect(0, 0, cw, ch);
+			if ("direction" in hctx) hctx.direction = "ltr";
 			hitBoxes = [];
 
 			const scaleX = cw / pw;
