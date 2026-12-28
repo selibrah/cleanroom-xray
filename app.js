@@ -1147,7 +1147,7 @@
 			'<span class="sev-dot" data-level="' +
 			esc(level) +
 			'" aria-hidden="true"></span>' +
-			'<span class="finding-title">' +
+			'<span class="finding-title" dir="auto">' +
 			esc(opts.title) +
 			"</span>" +
 			"</div>";
@@ -1776,11 +1776,7 @@
 							(sys.hostname || "REDACTED") +
 							" | Build " +
 							(sys.os_build || "—"),
-						"Defender: " +
-							(sc.defender_threats || 0) +
-							" threats | " +
-							(sc.defender_exclusions || 0) +
-							" exclusions",
+						"Defender: " + Number(sc.defender_threats || 0) + (Number(sc.defender_threats || 0) === 1 ? " threat" : " threats") + " | " + Number(sc.defender_exclusions || 0) + (Number(sc.defender_exclusions || 0) === 1 ? " exclusion" : " exclusions"),
 						"Suspicious Files (High): " + (sc.suspicious_drops_high || 0),
 						"Startup Flags: " + (sc.persistence_flags || 0),
 						"High-Risk Extensions: " + (sc.high_risk_extensions || 0),
@@ -1868,7 +1864,8 @@
 			try {
 				const res = await fetch(target, { cache: "no-store" });
 				if (!res.ok) throw new Error("HTTP " + res.status);
-				const txt = await res.text();
+				const buf = await res.arrayBuffer();
+				const txt = new TextDecoder("utf-8").decode(buf);
 				const netHits = (
 					txt.match(
 						/\b(Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|System\.Net\.Http|HttpClient|TcpClient|Start-BitsTransfer|Send-MailMessage|Resolve-DnsName|curl|wget)\b/gi,
@@ -1876,7 +1873,6 @@
 				).length;
 				let hex = "";
 				if (window.crypto && window.crypto.subtle) {
-					const buf = new TextEncoder().encode(txt);
 					const digest = await window.crypto.subtle.digest("SHA-256", buf);
 					hex = Array.from(new Uint8Array(digest))
 						.map(function (b) {
